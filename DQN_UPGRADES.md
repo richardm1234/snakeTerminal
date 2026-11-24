@@ -263,6 +263,78 @@ are *how* the snake dies (walls or its own body, and how long before that
 the game was already lost), and whether looking a few moves ahead (search)
 avoids those deaths.
 
+## How the snake dies (`deaths.c`)
+
+`./deaths model.bin` plays greedy games and inspects every death. The key
+idea is a **doomed** state: one where *no* sequence of moves survives the
+next `len` steps (by then the whole body has moved on, so a survivor would
+be out of the trap). A depth-first search over all move sequences decides
+it, on copies of the game. Walking back from each death to the last state
+that was not doomed shows *when* the game was really lost.
+
+1000 deaths of the 5 baseline models (200 each), and 946 of the 5
+`--double --nstep 3 --gamma 0.99` models:
+
+| | baseline | combined |
+|---|---:|---:|
+| hit its own body | 98.8 % | 97.6 % |
+| hit a wall | 1.2 % | 2.4 % |
+| lost on the fatal move itself (doomed 0 moves) | 13 % | 28 % |
+| lost 1 move before | 5 % | 10 % |
+| lost 2–9 moves before | 52 % | 44 % |
+| lost 10–19 moves before | 28 % | 17 % |
+| lost 20+ moves before | 3 % | 1 % |
+
+When it first becomes doomed, the free area the head can still reach is
+only about **¼ of the snake's length** (0.21–0.28). That's a pocket closed off
+by its own body.
+
+**Reading it.**
+- **The snake essentially never misjudges walls.** It traps itself.
+- **Most games are lost several moves before the crash.** Only 18 % of
+  baseline deaths could have been avoided at the last moment, so a sharper
+  Q-value for "the next cell is deadly" would not help much. The mistake is
+  walking into a pocket that closes behind it, and the network can't see
+  that coming.
+- **The longer horizon trades one kind of death for another.** The combined
+  models fall into fewer deep traps (18 % vs 31 % at 10+ moves), but make
+  twice as many last-moment mistakes (38 % vs 18 %). With γ = 0.99, every
+  value is larger (max Q ≈ 17 vs 4), so the −10 for dying is relatively
+  smaller. That would explain both effects, but it is a guess.
+
+### Does looking ahead help? (`./deaths --safe`)
+
+The same baseline networks, unchanged, with one rule added at play time:
+take the network's best move, unless the search says it leads to a doomed
+state. In that case take the next best, so the network still steers. The
+search is capped at 30 moves and 20 000 nodes per check. 100 games per
+model:
+
+| Model | Plain | With look-ahead | Best game |
+|---|---:|---:|---:|
+| baseline seed 1 | 57.1 | 85.5 | 140 |
+| baseline seed 2 | 50.9 | 88.4 | 123 |
+| baseline seed 3 | 58.5 | 92.5 | 125 |
+| baseline seed 4 | 49.5 | 78.1 | 118 |
+| baseline seed 5 | 57.8 | 91.9 | 135 |
+| **mean** | **54.8** | **87.3** | |
+
+**+59 %, with no training.** Every earlier change moved the score by a few
+points; this moves it by 30. With look-ahead, no death happens within 1
+move of being doomed, and almost all remaining deaths come from traps that
+close more than 10 moves out (beyond what the capped search sees) or from
+searches that ran out of budget.
+
+Caveat: the search plays on copies of the game, so it knows where the next
+food will appear. A fair planner wouldn't, which makes these numbers a bit
+optimistic. It also runs much slower than the network alone.
+
+**Conclusion.** The ceiling around 55 is not about how DQN learns. It's that
+a one-step greedy policy can't foresee traps that close several moves later.
+Search is the next step: first this kind of filter as a proper
+feature, then a planner that uses the network's values to judge the leaves
+of a look-ahead tree (the AlphaZero idea).
+
 To reproduce one row, switch to its branch and run, for example:
 
 ```sh

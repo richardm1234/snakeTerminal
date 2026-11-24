@@ -61,5 +61,6 @@ snake
 train
 train_dqn
 train_cnn
+deaths
 test
 *.bin
