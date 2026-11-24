@@ -1,0 +1,27 @@
+#ifndef LOOKAHEAD_H
+#define LOOKAHEAD_H
+
+#include "game.h"
+
+/*
+ * A small exhaustive search over move sequences, on copies of the game.
+ *
+ * A state is "doomed" when no sequence of moves survives the next
+ * min(len, max_depth) steps: by then the whole body has moved on, so a
+ * snake that survives that long has got out of whatever pocket it was in.
+ *
+ * The copies include the game's random number generator, so the search
+ * knows where future food will appear. That makes it slightly optimistic.
+ */
+
+#define LOOK_DEPTH 30      // default search depth
+#define LOOK_BUDGET 20000L // default node limit per question
+
+// 1 doomed, 0 not doomed, -1 the search ran out of budget (unknown).
+int look_doomed(const Game *g, int max_depth, long budget);
+
+// Of the three actions, the highest-rated one (by q) whose next state is
+// alive and not known to be doomed. Falls back to the highest-rated action.
+int look_safe_action(const Game *g, const float *q, int max_depth, long budget);
+
+#endif

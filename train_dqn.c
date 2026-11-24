@@ -15,6 +15,10 @@
  * --starve-penalty P: starving (no food for 100 * length steps) ends the
  *   episode like a death, with reward -P. The default 0 keeps the old rule:
  *   starving is a time limit, with no penalty and no "done".
+ * --doom-penalty P: a move into a doomed state (no sequence of moves
+ *   survives the next steps, see lookahead.h) ends the episode right there,
+ *   with reward -P. The network learns about a trap when it closes, not 10
+ *   moves later when the snake finally hits itself.
  */
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +28,7 @@
 
 #include "dqn.h"
 #include "game.h"
+#include "lookahead.h"
 #include "nn.h"
 
 // Same rewards as train.c, so the two agents chase the same goal.
@@ -82,6 +87,7 @@ int main(int argc, char *argv[]) {
     int per = 0;
     int eval_games = 100;
     float starve_penalty = 0.0f;
+    float doom_penalty = 0.0f;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--steps") && i + 1 < argc) {
@@ -112,6 +118,8 @@ int main(int argc, char *argv[]) {
             dueling = 1;
         } else if (!strcmp(argv[i], "--per")) {
             per = 1;
+        } else if (!strcmp(argv[i], "--doom-penalty") && i + 1 < argc) {
+            doom_penalty = (float)atof(argv[++i]);
         } else if (!strcmp(argv[i], "--starve-penalty") && i + 1 < argc) {
             starve_penalty = (float)atof(argv[++i]);
         } else if (!strcmp(argv[i], "--eval") && i + 1 < argc) {
@@ -122,6 +130,7 @@ int main(int argc, char *argv[]) {
             fprintf(stderr, "usage: %s [--features small|view|tail|hunger] [--steps N] "
                             "[--seed S] [--double] [--nstep N] [--gamma G] "
                             "[--dueling] [--per] [--starve-penalty P] "
+                            "[--doom-penalty P] "
                             "[--eval GAMES] [--out FILE]\n",
                     argv[0]);
             return 1;
@@ -164,15 +173,17 @@ int main(int argc, char *argv[]) {
     nn_copy(&target, &online);
 
     printf("Training %ld steps (features %s: %d inputs, seed %llu, "
-           "%d-step, gamma %.3f%s%s%s, starve penalty %g)\n", steps,
-           dqn_feature_name(feat), nfeat, (unsigned long long)seed, nstep,
-           gamma, double_dqn ? ", double DQN" : "", dueling ? ", dueling" : "",
-           per ? ", prioritized replay" : "", starve_penalty);
+           "%d-step, gamma %.3f%s%s%s, starve penalty %g, doom penalty %g)\n",
+           steps, dqn_feature_name(feat), nfeat, (unsigned long long)seed,
+           nstep, gamma, double_dqn ? ", double DQN" : "",
+           dueling ? ", dueling" : "", per ? ", prioritized replay" : "",
+           starve_penalty, doom_penalty);
     printf("%8s %8s %9s %6s %6s %8s %8s\n", "steps", "episodes", "avg(100)",
            "max", "eps", "loss", "max Q");
 
     int recent[100] = {0};
     int episodes = 0, best = 0;
+    long doom_endings = 0; // episodes ended by --doom-penalty
     double loss_sum = 0.0, q_sum = 0.0;
     int loss_n = 0;
     clock_t start = clock();
@@ -202,6 +213,14 @@ int main(int argc, char *argv[]) {
         if (starved && starve_penalty != 0.0f) {
             r = -starve_penalty; // starving now counts as a real ending
             done = 1;
+        }
+        if (!done && doom_penalty != 0.0f &&
+            look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1) {
+            // The snake is still alive, but every way out dies: treat this
+            // move as the fatal one.
+            r -= doom_penalty;
+            done = 1;
+            doom_endings++;
         }
         memcpy(pend_s[pend_n], s, sizeof(float) * nfeat);
         pend_a[pend_n] = a;
@@ -268,6 +287,10 @@ int main(int argc, char *argv[]) {
         }
     }
     printf("Training took %.1f s\n", (double)(clock() - start) / CLOCKS_PER_SEC);
+    if (doom_penalty != 0.0f) {
+        printf("%ld of %d episodes ended in a doomed state\n", doom_endings,
+               episodes);
+    }
 
     int sum_greedy = 0, max_greedy = 0, sum_random = 0;
     for (int i = 0; i < eval_games; i++) {

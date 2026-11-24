@@ -10,6 +10,7 @@
 #include "cnn.h"
 #include "dqn.h"
 #include "game.h"
+#include "lookahead.h"
 #include "nn.h"
 #include "qlearn.h"
 
@@ -263,6 +264,23 @@ static void test_hunger_feature(void) {
     g.steps_since_food = QL_STARVE_STEPS(g.len) + 1; // past the limit: capped at 1
     dqn_features(FEAT_HUNGER, &g, x);
     CHECK(x[FEAT_VIEW_N] == 1.0f);
+}
+
+static void test_doomed(void) {
+    // A length-5 snake whose head is in a 1-cell dead end: wall above and
+    // left, its own body to the right and below. Every move dies.
+    Game g;
+    game_reset(&g, 5);
+    g.len = 5;
+    g.dir = DIR_LEFT;
+    Point body[5] = {{1, 1}, {2, 1}, {2, 2}, {1, 2}, {1, 3}};
+    memcpy(g.body, body, sizeof(body));
+    g.food = (Point){20, 10};
+    CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1);
+
+    // The same snake in open space is fine.
+    for (int i = 0; i < 5; i++) { g.body[i].x += 10; g.body[i].y += 5; }
+    CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
 }
 
 static void test_nstep_return(void) {
@@ -536,6 +554,7 @@ int main(void) {
     test_dqn_target();
     test_double_target();
     test_nstep_return();
+    test_doomed();
     test_hunger_feature();
     test_view_is_egocentric();
     test_tail_features();

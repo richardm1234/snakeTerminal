@@ -7,6 +7,7 @@
 
 #include "cnn.h"
 #include "dqn.h"
+#include "lookahead.h"
 #include "game.h"
 #include "nn.h"
 #include "qlearn.h"
@@ -282,12 +283,18 @@ static Action tablePolicy(const Game *g, const void *agent) {
 typedef struct {
     Net net;
     FeatType feat;
+    int lookahead; // --lookahead: skip moves the search says are doomed
 } DQNAgent;
 
 static Action dqnPolicy(const Game *g, const void *agent) {
     const DQNAgent *d = agent;
     float x[FEAT_MAX];
     dqn_features(d->feat, g, x);
+    if (d->lookahead) {
+        NNCache c;
+        nn_forward(&d->net, x, &c);
+        return (Action)look_safe_action(g, c.a[NN_LAYERS], LOOK_DEPTH, LOOK_BUDGET);
+    }
     return (Action)dqn_best(&d->net, x);
 }
 
@@ -318,7 +325,9 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
             break; // stuck in a loop
         }
         render(g, false);
-        mvprintw(3, 2*WIDTH + 1, "AI is playing");
+        mvprintw(3, 2*WIDTH + 1, policy == dqnPolicy &&
+                 ((const DQNAgent *)agent)->lookahead ?
+                 "AI is playing (look-ahead)" : "AI is playing");
         // How close it is to the starvation limit, which ends the game.
         mvprintw(4, 2*WIDTH + 1, "Hunger: %d / %d   ", g->steps_since_food,
                  QL_STARVE_STEPS(g->len));
@@ -329,19 +338,22 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
 }
 
 int main(int argc, char *argv[]) {
-    // ./snake [--dqn FILE] [--cnn FILE] [leaderboard file]
+    // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
+    int lookahead = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--dqn") && i + 1 < argc) {
+        if (!strcmp(argv[i], "--lookahead")) {
+            lookahead = 1;
+        } else if (!strcmp(argv[i], "--dqn") && i + 1 < argc) {
             dqn_path = argv[++i];
         } else if (!strcmp(argv[i], "--cnn") && i + 1 < argc) {
             cnn_path = argv[++i];
         } else if (argv[i][0] != '-') {
             path = argv[i];
         } else {
-            fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [leaderboard]\n",
-                    argv[0]);
+            fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
+                            "[leaderboard]\n", argv[0]);
             return 1;
         }
     }
@@ -393,6 +405,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         d.feat = (FeatType)feat;
+        d.lookahead = lookahead;
         if (d.net.n[0] != dqn_feature_count(d.feat)) {
             endwin();
             printf("%s expects %d inputs, but the %s features have %d now "
