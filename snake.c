@@ -284,6 +284,8 @@ typedef struct {
     Net net;
     FeatType feat;
     int lookahead; // --lookahead: skip moves the search says are doomed
+    int depth;     // search depth and node budget (--look-depth, --look-budget)
+    long budget;
 } DQNAgent;
 
 static Action dqnPolicy(const Game *g, const void *agent) {
@@ -293,7 +295,7 @@ static Action dqnPolicy(const Game *g, const void *agent) {
     if (d->lookahead) {
         NNCache c;
         nn_forward(&d->net, x, &c);
-        return (Action)look_safe_action(g, c.a[NN_LAYERS], LOOK_DEPTH, LOOK_BUDGET);
+        return (Action)look_safe_action(g, c.a[NN_LAYERS], d->depth, d->budget);
     }
     return (Action)dqn_best(&d->net, x);
 }
@@ -338,12 +340,20 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
 }
 
 int main(int argc, char *argv[]) {
-    // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [leaderboard file]
+    // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [--look-depth N]
+    //         [--look-budget N] [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
-    int lookahead = 0;
+    int lookahead = 0, look_depth = LOOK_DEPTH;
+    long look_budget = LOOK_BUDGET;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--lookahead")) {
+            lookahead = 1;
+        } else if (!strcmp(argv[i], "--look-depth") && i + 1 < argc) {
+            look_depth = atoi(argv[++i]);
+            lookahead = 1;
+        } else if (!strcmp(argv[i], "--look-budget") && i + 1 < argc) {
+            look_budget = atol(argv[++i]);
             lookahead = 1;
         } else if (!strcmp(argv[i], "--dqn") && i + 1 < argc) {
             dqn_path = argv[++i];
@@ -353,6 +363,7 @@ int main(int argc, char *argv[]) {
             path = argv[i];
         } else {
             fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
+                            "[--look-depth N] [--look-budget N] "
                             "[leaderboard]\n", argv[0]);
             return 1;
         }
@@ -406,6 +417,8 @@ int main(int argc, char *argv[]) {
         }
         d.feat = (FeatType)feat;
         d.lookahead = lookahead;
+        d.depth = look_depth;
+        d.budget = look_budget;
         if (d.net.n[0] != dqn_feature_count(d.feat)) {
             endwin();
             printf("%s expects %d inputs, but the %s features have %d now "
