@@ -319,7 +319,15 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
         if (getch() == 'q') {
             break;
         }
-        game_step_rel(g, policy(g, agent));
+        // The look-ahead can think for a while in tight spots. Count that
+        // thinking time as part of the frame, so the game keeps an even pace.
+        struct timespec t0, t1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        Action a = policy(g, agent);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        long think_us = (t1.tv_sec - t0.tv_sec) * 1000000L +
+                        (t1.tv_nsec - t0.tv_nsec) / 1000;
+        game_step_rel(g, a);
         if (!g->alive) {
             break;
         }
@@ -334,7 +342,9 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
         mvprintw(4, 2*WIDTH + 1, "Hunger: %d / %d   ", g->steps_since_food,
                  QL_STARVE_STEPS(g->len));
         refresh();
-        usleep(delay);
+        if (think_us < delay) {
+            usleep(delay - think_us);
+        }
     }
     return g->score;
 }

@@ -278,6 +278,12 @@ static void test_doomed(void) {
     g.food = (Point){20, 10};
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1);
 
+    // Shorter by one, the cell below the head is its tail, which moves away
+    // in time: it can follow its own tail around the 2x2 square forever.
+    g.len = 4;
+    CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
+    g.len = 5;
+
     // The same snake in open space is fine.
     for (int i = 0; i < 5; i++) { g.body[i].x += 10; g.body[i].y += 5; }
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
