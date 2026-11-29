@@ -311,12 +311,28 @@ static Action cnnPolicy(const Game *g, const void *agent) {
     return (Action)cnn_best(&c->net, c->cache.x, &c->cache);
 }
 
+// --delay MS: microseconds per AI move, overriding the menu's speed (-1: use the menu)
+static long ai_delay = -1;
+
 // Let a trained agent play. Returns the final score.
-int watchAI(Game *g, Policy policy, const void *agent, int delay) {
+// Keys while it plays: + faster, - slower, q quit.
+int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
+    long delay = ai_delay >= 0 ? ai_delay : delay_menu;
     drawStart(g->body, &g->food);
     nodelay(stdscr, TRUE);
     while (g->alive) {
-        if (getch() == 'q') {
+        int ch, quit = 0;
+        while ((ch = getch()) != ERR) { // read every key pressed since the last move
+            if (ch == 'q') {
+                quit = 1;
+            } else if (ch == '+' || ch == '=') {
+                delay /= 2; // twice as fast; reaches 0 = as fast as it can think
+            } else if (ch == '-') {
+                delay = delay < 1000 ? 1000 : delay * 2;
+                if (delay > 1000000) delay = 1000000;
+            }
+        }
+        if (quit) {
             break;
         }
         // The look-ahead can think for a while in tight spots. Count that
@@ -341,6 +357,8 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
         // How close it is to the starvation limit, which ends the game.
         mvprintw(4, 2*WIDTH + 1, "Hunger: %d / %d   ", g->steps_since_food,
                  QL_STARVE_STEPS(g->len));
+        mvprintw(5, 2*WIDTH + 1, "Speed: %ld ms/move (+ faster, - slower)   ",
+                 delay / 1000);
         refresh();
         if (think_us < delay) {
             usleep(delay - think_us);
@@ -351,7 +369,7 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay) {
 
 int main(int argc, char *argv[]) {
     // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [--look-depth N]
-    //         [--look-budget N] [leaderboard file]
+    //         [--look-budget N] [--delay MS] [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
     int lookahead = 0, look_depth = LOOK_DEPTH;
@@ -365,6 +383,9 @@ int main(int argc, char *argv[]) {
         } else if (!strcmp(argv[i], "--look-budget") && i + 1 < argc) {
             look_budget = atol(argv[++i]);
             lookahead = 1;
+        } else if (!strcmp(argv[i], "--delay") && i + 1 < argc) {
+            ai_delay = atol(argv[++i]) * 1000L; // ms -> us
+            if (ai_delay < 0) ai_delay = 0;
         } else if (!strcmp(argv[i], "--dqn") && i + 1 < argc) {
             dqn_path = argv[++i];
         } else if (!strcmp(argv[i], "--cnn") && i + 1 < argc) {
@@ -373,7 +394,7 @@ int main(int argc, char *argv[]) {
             path = argv[i];
         } else {
             fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
-                            "[--look-depth N] [--look-budget N] "
+                            "[--look-depth N] [--look-budget N] [--delay MS] "
                             "[leaderboard]\n", argv[0]);
             return 1;
         }
