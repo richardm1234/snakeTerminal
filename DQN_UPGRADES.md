@@ -13,6 +13,10 @@ like `main` (same seed, same log, digit for digit).
 | `dqn-per` | `--per` | which transitions get replayed | `dqn.c` |
 | `dqn-combined` | all of the above | merges the four branches; adds `--eval GAMES` | |
 | `dqn-starve` | `--starve-penalty P`, `--features hunger` | the reward and one input; see the end | `train_dqn.c`, `dqn.c`, `snake.c` |
+| `dqn-doom` | `--doom-penalty P`; `./snake --lookahead` | the reward; a search at play time | `lookahead.c`, `train_dqn.c`, `snake.c` |
+| `main` | `--features space` | three inputs: the room each move leads into | `dqn.c` |
+
+All branches are merged into `main`, so every flag works there.
 
 ```sh
 git switch dqn-double && make && ./train_dqn --features view --double --seed 1
@@ -334,6 +338,111 @@ a one-step greedy policy can't foresee traps that close several moves later.
 Search is the next step: first this kind of filter as a proper
 feature, then a planner that uses the network's values to judge the leaves
 of a look-ahead tree (the AlphaZero idea).
+
+### Training on doom (`--doom-penalty P`)
+
+If the search knows when a trap closes, why not tell the network during
+training? `--doom-penalty 10` ends the episode with reward −10 at the first
+move into a doomed state, instead of 10 moves later at the crash.
+
+It makes things worse. Seed 1, 200 games each:
+
+| | plain | doom penalty |
+|---|---:|---:|
+| mean score | 57.1 | 44.4 |
+| deaths lost 10+ moves before | 78 | 35 |
+| deaths lost 2–9 moves before | 82 | 110 |
+| deaths lost 0–1 moves before | 34 | 55 |
+| free area / length when doomed | 0.25 | 0.16 |
+
+It learned to avoid the deep traps, but dies sooner in small ones. Two
+likely reasons: the network still cannot *see* whether a state is doomed
+(the inputs don't say how big a region is), so the penalty arrives at states
+that look like safe ones; and cutting episodes at doom means less practice
+in tight spaces. Only one seed, so treat it as a hint.
+
+### A faster look-ahead (`lookahead.c`)
+
+Deeper search scores more (`best_dqn.bin`, 100 games: depth 30 → 88,
+depth 60 with a 200 000-node budget → 106), but in the game the snake
+stuttered in tight spots. Each position the search looked at was a full
+copy of the game (5.5 KB), and in a pocket it looks at hundreds of
+thousands. Three changes, none of which changes an answer the search
+reaches:
+
+- **Undo instead of copy.** The search plays a move on one shared board and
+  takes it back afterwards. The body is a ring buffer, so a move is O(1).
+- **Flood fill: is there room?** Surviving `d` more steps means entering `d`
+  different cells, and a body cell only frees up when the tail has passed
+  it. If the reachable cells can't supply a fresh cell for every step, the
+  whole branch is skipped.
+- **Tail chase: a proof of safety.** If the head can reach a body cell (not
+  eating on the way) no earlier than that cell frees up, it can follow its
+  own body around forever. Such a state is safe without any search.
+
+Old vs new on the same games (all decided answers agree: 0 mismatches in
+about 186 000 checks):
+
+| | old | new |
+|---|---:|---:|
+| depth 30: time per move | 0.060 ms | 0.006 ms |
+| depth 60 / 200k: total search time, 5 games | 33 s | 21 s |
+| depth 60 / 200k: moves over 50 ms | 340 | 172 |
+
+The game also subtracts the thinking time from its frame delay. What is
+left are searches that use up the whole budget without an answer: a fixed
+cost, which only a time limit per move would remove.
+
+## Giving the network the room (`--features space`)
+
+The deaths say the network walks into pockets it can't recognise, and the
+doom penalty didn't help because it still couldn't see them. So hand it
+the number: `--features space` is the 9×9 view plus three inputs, one per
+action (straight, left, right). Each is the number of free cells the head
+could reach after that move, divided by the snake's length and capped
+at 1. It is 0 for a deadly move, and 1 means "room for the whole body".
+
+It is a one-step flood fill, much cheaper than the search, and it is only a
+hint: a region can be big enough and still be a trap, because the tail
+frees cells in a particular order.
+
+3 seeds, 500 evaluation games each, same seeds as the baseline:
+
+| Seed | view (baseline) | space |
+|---|---:|---:|
+| 1 | 56.6 | 73.5 |
+| 2 | 50.7 | 76.5 |
+| 3 | 58.8 | 73.0 |
+| **mean** | **55.4** | **74.3** |
+
+**+34 % from three numbers.** All the learning-algorithm upgrades were
+within a few points of the baseline; this is the first change to training
+that clearly breaks the plateau. It confirms the diagnosis: the limit was
+what the network could see, not how it learned.
+
+How they die now (`./deaths`, 600 deaths of the 3 models, compared to the
+baseline's 1000):
+
+| | baseline | space |
+|---|---:|---:|
+| lost 0–1 moves before | 18 % | 6 % |
+| lost 2–9 moves before | 52 % | 26 % |
+| lost 10+ moves before | 31 % | 51 % |
+| search gave up (unknown) | – | 17 % |
+| free area / length when doomed | 0.25 | 0.30 |
+
+Small pockets mostly don't catch it any more. What is left are traps that
+close far ahead, which a one-step flood fill can't see: the area is big
+enough, but the tail opens it in the wrong order.
+
+With the look-ahead on top (`./deaths --safe`, depth 30, seed 2, 100 games):
+**98.3**, compared to 88.4 for the baseline seed 2 with the same filter.
+The two help with different things, so they add up.
+
+```sh
+./train_dqn --features space --seed 2 --eval 500 --out space_dqn.bin
+./snake --dqn space_dqn.bin --lookahead
+```
 
 To reproduce one row, switch to its branch and run, for example:
 
