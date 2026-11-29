@@ -266,6 +266,36 @@ static void test_hunger_feature(void) {
     CHECK(x[FEAT_VIEW_N] == 1.0f);
 }
 
+static void test_space_feature(void) {
+    // The dead end from test_doomed: every move is deadly, so no room.
+    Game g;
+    float x[FEAT_MAX];
+    game_reset(&g, 5);
+    g.len = 5;
+    g.dir = DIR_LEFT;
+    Point body[5] = {{1, 1}, {2, 1}, {2, 2}, {1, 2}, {1, 3}};
+    memcpy(g.body, body, sizeof(body));
+    g.food = (Point){20, 10};
+    CHECK(dqn_features(FEAT_SPACE, &g, x) == FEAT_SPACE_N);
+    for (int a = 0; a < 3; a++) CHECK(x[FEAT_VIEW_N + a] == 0.0f);
+
+    // A closed pocket: the body runs along row 3 and up column 5, so the
+    // cells x = 1..4, y = 1..2 (8 cells) are walled in. The head is at (5,1)
+    // heading up. Left enters the pocket (7 more cells after the move),
+    // straight hits the wall, right leads into the open board.
+    Point hook[9] = {{5, 1}, {5, 2}, {5, 3}, {4, 3}, {3, 3},
+                     {2, 3}, {1, 3}, {1, 4}, {2, 4}};
+    g.len = 9;
+    g.dir = DIR_UP;
+    memcpy(g.body, hook, sizeof(hook));
+    CHECK(dqn_free_area(&g, ACT_LEFT, 1000) == 7);
+    CHECK(dqn_free_area(&g, ACT_STRAIGHT, 1000) == 0);
+    CHECK(dqn_free_area(&g, ACT_RIGHT, 1000) > 500);
+    dqn_features(FEAT_SPACE, &g, x);
+    CHECK(fabsf(x[FEAT_VIEW_N + ACT_LEFT] - 7.0f / 9.0f) < 1e-6f);
+    CHECK(x[FEAT_VIEW_N + ACT_RIGHT] == 1.0f); // capped: room for the body
+}
+
 static void test_doomed(void) {
     // A length-5 snake whose head is in a 1-cell dead end: wall above and
     // left, its own body to the right and below. Every move dies.
@@ -561,6 +591,7 @@ int main(void) {
     test_double_target();
     test_nstep_return();
     test_doomed();
+    test_space_feature();
     test_hunger_feature();
     test_view_is_egocentric();
     test_tail_features();

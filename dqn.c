@@ -9,6 +9,7 @@ int dqn_feature_count(FeatType f) {
         case FEAT_VIEW: return FEAT_VIEW_N;
         case FEAT_TAIL: return FEAT_TAIL_N;
         case FEAT_HUNGER: return FEAT_HUNGER_N;
+        case FEAT_SPACE: return FEAT_SPACE_N;
         default:        return FEAT_SMALL_N;
     }
 }
@@ -18,6 +19,7 @@ const char *dqn_feature_name(FeatType f) {
         case FEAT_VIEW: return "view";
         case FEAT_TAIL: return "tail";
         case FEAT_HUNGER: return "hunger";
+        case FEAT_SPACE: return "space";
         default:        return "small";
     }
 }
@@ -108,11 +110,54 @@ static int hunger_features(const Game *g, float *x) {
     return FEAT_HUNGER_N;
 }
 
+int dqn_free_area(const Game *g, Action a, int cap) {
+    Dir d = game_turn(g->dir, a);
+    Point p = {g->body[0].x + DIR_DX[d], g->body[0].y + DIR_DY[d]};
+    if (game_is_deadly(g, p)) return 0;
+
+    // After the move the body is the new head plus body[0 .. len-2]: the
+    // tail has moved on. (Eating would keep the tail; ignored here.)
+    unsigned char blocked[HEIGHT][WIDTH] = {0};
+    for (int i = 0; i < g->len - 1; i++) blocked[g->body[i].y][g->body[i].x] = 1;
+    for (int x = 0; x < WIDTH; x++) blocked[0][x] = blocked[HEIGHT - 1][x] = 1;
+    for (int y = 0; y < HEIGHT; y++) blocked[y][0] = blocked[y][WIDTH - 1] = 1;
+
+    static Point queue[MAX_LEN];
+    int qh = 0, qt = 0, found = 0;
+    blocked[p.y][p.x] = 1;
+    queue[qt++] = p;
+    while (qh < qt && found < cap) {
+        Point c = queue[qh++];
+        for (int k = 0; k < 4; k++) {
+            Point n = {c.x + DIR_DX[k], c.y + DIR_DY[k]};
+            if (blocked[n.y][n.x]) continue;
+            blocked[n.y][n.x] = 1;
+            found++;
+            queue[qt++] = n;
+        }
+    }
+    return found < cap ? found : cap;
+}
+
+// The view plus, for each action, how much room it leads into compared to
+// the snake's length (capped at 1 = "enough room for the whole body").
+// The death analysis found that almost every death is a trap closed many
+// moves earlier; a 9x9 window cannot show how big a region is, but a flood
+// fill can. This hands the network the number it cannot compute itself.
+static int space_features(const Game *g, float *x) {
+    view_features(g, x);
+    for (int a = 0; a < 3; a++) {
+        x[FEAT_VIEW_N + a] = (float)dqn_free_area(g, (Action)a, g->len) / (float)g->len;
+    }
+    return FEAT_SPACE_N;
+}
+
 int dqn_features(FeatType f, const Game *g, float *x) {
     switch (f) {
         case FEAT_VIEW: return view_features(g, x);
         case FEAT_TAIL: return tail_features(g, x);
         case FEAT_HUNGER: return hunger_features(g, x);
+        case FEAT_SPACE: return space_features(g, x);
         default:        return small_features(g, x);
     }
 }

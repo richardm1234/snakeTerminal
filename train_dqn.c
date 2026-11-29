@@ -1,7 +1,7 @@
 /*
  * Headless DQN trainer.
  *
- *   ./train_dqn [--features small|view|tail|hunger] [--steps N] [--seed S]
+ *   ./train_dqn [--features small|view|tail|hunger|space] [--steps N] [--seed S]
  *               [--double] [--nstep N] [--gamma G] [--dueling] [--per]
  *               [--eval GAMES] [--out snake_dqn.bin]
  *
@@ -104,8 +104,10 @@ int main(int argc, char *argv[]) {
                 feat = FEAT_TAIL;
             } else if (!strcmp(argv[i], "hunger")) {
                 feat = FEAT_HUNGER;
+            } else if (!strcmp(argv[i], "space")) {
+                feat = FEAT_SPACE;
             } else {
-                fprintf(stderr, "features must be small, view, tail or hunger\n");
+                fprintf(stderr, "features must be small, view, tail, hunger or space\n");
                 return 1;
             }
         } else if (!strcmp(argv[i], "--double")) {
@@ -127,7 +129,7 @@ int main(int argc, char *argv[]) {
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             out = argv[++i];
         } else {
-            fprintf(stderr, "usage: %s [--features small|view|tail|hunger] [--steps N] "
+            fprintf(stderr, "usage: %s [--features small|view|tail|hunger|space] [--steps N] "
                             "[--seed S] [--double] [--nstep N] [--gamma G] "
                             "[--dueling] [--per] [--starve-penalty P] "
                             "[--doom-penalty P] "
