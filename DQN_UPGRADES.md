@@ -329,9 +329,15 @@ move of being doomed, and almost all remaining deaths come from traps that
 close more than 10 moves out (beyond what the capped search sees) or from
 searches that ran out of budget.
 
-Caveat: the search plays on copies of the game, so it knows where the next
-food will appear. A fair planner wouldn't, which makes these numbers a bit
-optimistic. It also runs much slower than the network alone.
+Caveat: the search uses the game's random generator, so it knows where the
+next food will appear. `./deaths --fair` takes that away (it only knows the
+food on the board now). It turns out not to matter for this filter: the 300
+depth-30 games of the three `space` models were identical move for move.
+The fair mode does run, and can disagree in positions built to provoke it.
+
+These numbers are from the first version of the search. The current one
+(next section but one) settles more positions and scores higher; see the
+table at the end.
 
 **Conclusion.** The ceiling around 55 is not about how DQN learns. It's that
 a one-step greedy policy can't foresee traps that close several moves later.
@@ -367,31 +373,40 @@ Deeper search scores more (`best_dqn.bin`, 100 games: depth 30 → 88,
 depth 60 with a 200 000-node budget → 106), but in the game the snake
 stuttered in tight spots. Each position the search looked at was a full
 copy of the game (5.5 KB), and in a pocket it looks at hundreds of
-thousands. Three changes, none of which changes an answer the search
-reaches:
+thousands. Three changes. Whenever the old and the new search both reach an answer, it
+is the same one (checked below); the new one also answers some positions
+the old one gave up on.
 
 - **Undo instead of copy.** The search plays a move on one shared board and
   takes it back afterwards. The body is a ring buffer, so a move is O(1).
-- **Flood fill: is there room?** Surviving `d` more steps means entering `d`
-  different cells, and a body cell only frees up when the tail has passed
-  it. If the reachable cells can't supply a fresh cell for every step, the
-  whole branch is skipped.
 - **Tail chase: a proof of safety.** If the head can reach a body cell (not
   eating on the way) no earlier than that cell frees up, it can follow its
-  own body around forever. Such a state is safe without any search.
+  own body around forever. Such a state is safe without any search. Checked
+  once per question.
+- **Flood fill: is there room?** Surviving `d` more steps means entering `d`
+  different cells. If fewer are connected to the head (counting body cells
+  that free up in time), the branch is skipped. Checked every 8th level.
 
-Old vs new on the same games (all decided answers agree: 0 mismatches in
-about 186 000 checks):
+Every version timed on exactly the same positions (games played by
+`best_dqn.bin`; 54 695 moves at depth 30, 14 406 at depth 60 / 200k), one
+version at a time:
 
-| | old | new |
-|---|---:|---:|
-| depth 30: time per move | 0.060 ms | 0.006 ms |
-| depth 60 / 200k: total search time, 5 games | 33 s | 21 s |
-| depth 60 / 200k: moves over 50 ms | 340 | 172 |
+| Version | depth 30 | depth 60 | slowest move | moves > 50 ms |
+|---|---:|---:|---:|---:|
+| original (copies the game) | 2.04 s | 26.8 s | 123 ms | 304 |
+| undo only | 0.15 s | 1.6 s | 12 ms | 0 |
+| undo + tail chase + strict flood fill at *every* position | 0.22 s | 14.5 s | 300 ms | 140 |
+| **undo + tail chase + flood fill every 8th level** | **0.16 s** | **2.1 s** | **24 ms** | **0** |
 
-The game also subtracts the thinking time from its frame delay. What is
-left are searches that use up the whole budget without an answer: a fixed
-cost, which only a time limit per move would remove.
+**About 13× faster, and undo did nearly all of it.** The third row is what
+was first committed. A flood fill costs far more than making a move, so
+running one at every position gave most of the gain back. Every 8th level
+keeps most of its benefit: the search gives up on 250 of 38 816 positions
+instead of 418 with a flood fill at the root only. The answers agree with
+the every-position version in all 38 566 checks at depth 60.
+
+The game also subtracts the thinking time from its frame delay (75 ms), so
+moves this fast don't show.
 
 ## Giving the network the room (`--features space`)
 
@@ -417,31 +432,63 @@ frees cells in a particular order.
 
 **+34 % from three numbers.** All the learning-algorithm upgrades were
 within a few points of the baseline; this is the first change to training
-that clearly breaks the plateau. It confirms the diagnosis: the limit was
-what the network could see, not how it learned.
+that clearly breaks the plateau. It fits the diagnosis that the limit was
+what the network could see.
 
-How they die now (`./deaths`, 600 deaths of the 3 models, compared to the
-baseline's 1000):
+### Training longer
 
-| | baseline | space |
+`--steps 1500000` instead of 600 000, same seeds, 500 evaluation games:
+
+| Seed | 600k steps | 1.5M steps |
 |---|---:|---:|
-| lost 0–1 moves before | 18 % | 6 % |
-| lost 2–9 moves before | 52 % | 26 % |
-| lost 10+ moves before | 31 % | 51 % |
-| search gave up (unknown) | – | 17 % |
-| free area / length when doomed | 0.25 | 0.30 |
+| 1 | 73.5 | 81.9 |
+| 2 | 76.5 | 85.6 |
+| 3 | 73.0 | 78.7 |
+| **mean** | **74.3** | **82.1** |
 
-Small pockets mostly don't catch it any more. What is left are traps that
-close far ahead, which a one-step flood fill can't see: the area is big
-enough, but the tail opens it in the wrong order.
+Better on every seed, so 600k was not enough for these inputs. (Longer
+training of the plain view was not measured here.)
 
-With the look-ahead on top (`./deaths --safe`, depth 30, seed 2, 100 games):
-**98.3**, compared to 88.4 for the baseline seed 2 with the same filter.
-The two help with different things, so they add up.
+### How they die now
+
+`./deaths`, 600 deaths each (3 seeds, 200 games):
+
+| | view | space | space, 1.5M |
+|---|---:|---:|---:|
+| lost 0–1 moves before | 19 % | 7 % | 5 % |
+| lost 2–9 moves before | 50 % | 26 % | 16 % |
+| lost 10+ moves before | 28 % | 51 % | 55 % |
+| search gave up (unknown) | 2 % | 16 % | 24 % |
+| free area / length when doomed | 0.24 | 0.30 | 0.34 |
+
+The unknown deaths could belong to any row, so compare with care: even if
+*all* of them were short traps, 0–9 moves would be at most 49 % for `space`
+and 45 % for 1.5M, against at least 69 % for the view. Small pockets catch
+it less often. What is left are traps that close far ahead, which a
+one-step flood fill can't see.
+
+### Everything with the look-ahead
+
+3 seeds. Network alone: 200 games each; look-ahead: 100 games each, with the
+current search. The best game is out of 300 look-ahead games.
+
+| Model | alone | depth 30 | depth 60 / 200k | best (d30 / d60) |
+|---|---:|---:|---:|---:|
+| view | 55.5 | 93.8 | 104.7 | 140 / 177 |
+| space | 75.1 | 103.0 | 113.8 | 181 / 185 |
+| space, 1.5M | 80.5 | 104.0 | 114.4 | 188 / 214 |
+
+- **Both help, but they overlap.** `space` is worth +20 alone and +9 under
+  the look-ahead, which already avoids many of the same traps.
+- **Longer training adds 5 points alone but about nothing under the
+  look-ahead** (+1.0 and +0.6, less than the spread between seeds).
+- **The filter only vetoes.** It never steers towards a good position, so
+  it leaves the network free to walk into a trap beyond its horizon. A
+  planner that also judges the positions it reaches is the next idea.
 
 ```sh
-./train_dqn --features space --seed 2 --eval 500 --out space_dqn.bin
-./snake --dqn space_dqn.bin --lookahead
+./train_dqn --features space --steps 1500000 --seed 2 --eval 500 --out long_dqn.bin
+./snake --dqn long_dqn.bin --look-depth 60 --look-budget 200000
 ```
 
 To reproduce one row, switch to its branch and run, for example:
