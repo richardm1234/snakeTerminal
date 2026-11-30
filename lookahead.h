@@ -10,9 +10,11 @@
  * min(len, max_depth) steps: by then the whole body has moved on, so a
  * snake that survives that long has got out of whatever pocket it was in.
  *
- * The copies include the game's random number generator, so the search
- * knows where future food will appear. That makes it slightly optimistic.
+ * By default the search uses the game's random number generator, so it knows
+ * where future food will appear: slightly optimistic. With look_fair set it
+ * only knows the food on the board now, and expects none after that.
  */
+extern int look_fair;
 
 #define LOOK_DEPTH 30      // default search depth
 #define LOOK_BUDGET 20000L // default node limit per question

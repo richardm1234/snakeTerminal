@@ -314,6 +314,16 @@ static void test_doomed(void) {
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
     g.len = 5;
 
+    // Fair mode must not crash on, or look past, food it eats on the way.
+    look_fair = 1;
+    g.len = 4;
+    g.food = (Point){1, 4};
+    CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
+    g.len = 5;
+    CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1);
+    g.food = (Point){20, 10};
+    look_fair = 0;
+
     // The same snake in open space is fine.
     for (int i = 0; i < 5; i++) { g.body[i].x += 10; g.body[i].y += 5; }
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);

@@ -1,7 +1,7 @@
 /*
  * How does a trained snake die?
  *
- *   ./deaths [--games N] [--safe] model.bin...
+ *   ./deaths [--games N] [--safe] [--fair] [--depth N] [--budget N] model.bin...
  *
  * (DQN models from train_dqn. Set DEATHS_CSV=file to also get one line per
  * death: model, game, score, wall/body, had-an-alternative, moves doomed,
@@ -14,15 +14,15 @@
  *   - how many moves before the death the game was already lost: the snake
  *     is "doomed" in a state when no sequence of moves survives the next
  *     `len` steps (by then the whole body has moved on). Found by a
- *     depth-first search over all move sequences, on copies of the game.
+ *     depth-first search over all move sequences (lookahead.c).
  *   - how big the free area around the head was when it became doomed,
  *     compared to the snake's length
  *
  * --safe plays with a look-ahead filter instead: the network's best move,
  * unless a search (30 moves deep at most) says it leads to a doomed state.
- * Note that the search runs on copies of the game, so it knows where future
- * food will appear. A real planner would not, which makes --safe slightly
- * optimistic.
+ * The search knows where future food will appear, which makes --safe slightly
+ * optimistic. --fair (implies --safe) takes that knowledge away. --depth and
+ * --budget change the search limits.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,43 +30,16 @@
 
 #include "dqn.h"
 #include "game.h"
+#include "lookahead.h"
 #include "nn.h"
 
 #define MAX_STEPS 20000
 #define NODE_BUDGET 2000000L
 
-static long nodes;
-static long budget = NODE_BUDGET;
 static int max_horizon = 100;
 
-// Can some sequence of moves survive `depth` more steps from g? Returns 1,
-// 0, or -1 when the search gave up (budget used up).
-static int survives(const Game *g, int depth) {
-    if (depth == 0 || g->len >= MAX_LEN) return 1;
-    if (++nodes > budget) return -1;
-    int unknown = 0;
-    for (int a = 0; a < 3; a++) {
-        Dir d = game_turn(g->dir, (Action)a);
-        Point p = {g->body[0].x + DIR_DX[d], g->body[0].y + DIR_DY[d]};
-        if (game_is_deadly(g, p)) continue;
-        Game next = *g;
-        game_step_rel(&next, (Action)a);
-        if (!next.alive) continue; // e.g. ate, so the tail did not move away
-        int r = survives(&next, depth - 1);
-        if (r == 1) return 1;
-        if (r < 0) unknown = 1;
-    }
-    return unknown ? -1 : 0;
-}
-
-static int horizon(const Game *g) {
-    return g->len < max_horizon ? g->len : max_horizon;
-}
-
 static int doomed(const Game *g) { // 1 doomed, 0 safe, -1 unknown
-    nodes = 0;
-    int r = survives(g, horizon(g));
-    return r < 0 ? -1 : !r;
+    return look_doomed(g, max_horizon, NODE_BUDGET);
 }
 
 // Cells reachable from the head through free cells (the tail counts as free).
@@ -99,6 +72,9 @@ static int is_wall(Point p) {
 
 static Game hist[MAX_STEPS + 1];
 static int safe_mode; // --safe: never pick a move that leads to a doomed state
+static int safe_fair; // --fair: ... without knowing where future food appears
+static int safe_depth = LOOK_DEPTH;
+static long safe_budget = LOOK_BUDGET;
 
 // The network's choice, or with --safe the best-rated move whose next state
 // is not doomed (falling back to the network's choice if every move is).
@@ -106,25 +82,15 @@ static Action choose(const Net *net, const Game *g, const float *x) {
     NNCache c;
     nn_forward(net, x, &c);
     const float *q = c.a[NN_LAYERS];
-    int order[3] = {0, 1, 2};
-    for (int i = 0; i < 3; i++)
-        for (int j = i + 1; j < 3; j++)
-            if (q[order[j]] > q[order[i]]) { int t = order[i]; order[i] = order[j]; order[j] = t; }
-    if (!safe_mode) return (Action)order[0];
-    // A cheaper search while playing: at most 30 moves deep and 20k nodes.
-    long keep_budget = budget;
-    int keep_h = max_horizon;
-    budget = 20000;
-    max_horizon = 30;
-    Action pick = (Action)order[0];
-    for (int i = 0; i < 3; i++) {
-        Game next = *g;
-        game_step_rel(&next, (Action)order[i]);
-        if (next.alive && doomed(&next) != 1) { pick = (Action)order[i]; break; }
+    if (safe_mode) {
+        look_fair = safe_fair;
+        Action a = (Action)look_safe_action(g, q, safe_depth, safe_budget);
+        look_fair = 0; // the death analysis uses the real future
+        return a;
     }
-    budget = keep_budget;
-    max_horizon = keep_h;
-    return pick;
+    int best = 0;
+    for (int a = 1; a < 3; a++) if (q[a] > q[best]) best = a;
+    return (Action)best;
 }
 
 int main(int argc, char **argv) {
@@ -135,6 +101,12 @@ int main(int argc, char **argv) {
             games = atoi(argv[++first]);
         } else if (!strcmp(argv[first], "--safe")) {
             safe_mode = 1;
+        } else if (!strcmp(argv[first], "--fair")) {
+            safe_mode = safe_fair = 1;
+        } else if (!strcmp(argv[first], "--depth") && first + 1 < argc) {
+            safe_depth = atoi(argv[++first]);
+        } else if (!strcmp(argv[first], "--budget") && first + 1 < argc) {
+            safe_budget = atol(argv[++first]);
         }
     }
     printf("%-18s %6s %6s %5s %5s %7s %8s %8s %8s %7s %7s\n", "model", "score",

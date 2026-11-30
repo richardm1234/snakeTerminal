@@ -28,6 +28,11 @@ static short slot[HEIGHT][WIDTH];         // ring slot of the front-most one
 static unsigned vis[HEIGHT][WIDTH], stamp; // flood fill: visited this round?
 static long nodes, limit;
 
+// A flood fill costs far more than a move, so only check every few levels.
+#define ROOM_EVERY 8
+
+int look_fair = 0;
+
 static int is_wall(Point p) {
     return p.x <= 0 || p.x >= WIDTH - 1 || p.y <= 0 || p.y >= HEIGHT - 1;
 }
@@ -103,6 +108,10 @@ static int step(Action a, Undo *u) {
         occ[last.y][last.x]++;
         len++;
         u->ate = 1;
+        if (look_fair) { // nobody knows where the next food will be
+            food = (Point){-1, -1};
+            return len >= MAX_LEN ? -1 : 1;
+        }
         if (!spawn_food()) return -1; // board full: game_step ends the game
     }
     return 1;
@@ -130,24 +139,18 @@ static void undo(const Undo *u) {
  *
  * In the next `depth` steps (depth <= len) the head enters `depth` different
  * cells, all connected to it. A body segment i places from the head leaves
- * its cell after len - i steps (later if the snake eats on the way): call
- * that the cell's free time, 0 for a cell that is already free. The cell
- * entered on step k must have free time <= k, so for every k there must be
- * at least k reachable cells with free time <= k. If not, no sequence of
- * moves survives and the search can skip the whole subtree.
- *
- * Stops as soon as `depth` free cells are found, so in open space this costs
- * about `depth` cells.
+ * its cell after len - i steps (later if the snake eats on the way), so any
+ * cell the head can enter is free now or frees within `depth` steps. With
+ * fewer than `depth` such cells connected to the head, no sequence of moves
+ * survives and the search can skip the whole subtree.
  */
 static int has_room(int depth) {
     static Point queue[MAX_LEN];
-    static int count[MAX_LEN + 1]; // reachable cells by free time
-    int qh = 0, qt = 0, free_found = 0;
+    int qh = 0, qt = 0, found = 0;
     if (++stamp == 0) { // counter wrapped: clear the marks
         memset(vis, 0, sizeof(vis));
         stamp = 1;
     }
-    memset(count, 0, (size_t)(depth + 1) * sizeof(count[0]));
     queue[qt++] = ring[head];
     vis[ring[head].y][ring[head].x] = stamp;
     while (qh < qt) {
@@ -155,24 +158,15 @@ static int has_room(int depth) {
         for (int d = 0; d < 4; d++) {
             Point n = {c.x + DIR_DX[d], c.y + DIR_DY[d]};
             if (is_wall(n) || vis[n.y][n.x] == stamp) continue;
-            int t = 0; // free time
-            if (occ[n.y][n.x]) {
-                t = len - ((slot[n.y][n.x] - head) & MASK);
-                if (t > depth) continue; // still there by then
-            } else if (++free_found >= depth) {
-                return 1;
+            if (occ[n.y][n.x] && len - ((slot[n.y][n.x] - head) & MASK) > depth) {
+                continue; // still there by then
             }
+            if (++found >= depth) return 1;
             vis[n.y][n.x] = stamp;
-            count[t]++;
             queue[qt++] = n;
         }
     }
-    int usable = 0;
-    for (int k = 0; k <= depth; k++) {
-        usable += count[k];
-        if (k > 0 && usable < k) return 0; // nowhere to go on step k
-    }
-    return 1;
+    return 0;
 }
 
 /*
@@ -224,7 +218,7 @@ static int can_chase_tail(void) {
 static int survives(int depth) {
     if (depth == 0 || len >= MAX_LEN) return 1;
     if (++nodes > limit) return -1;
-    if (!has_room(depth)) return 0;
+    if (depth % ROOM_EVERY == 0 && !has_room(depth)) return 0;
     int unknown = 0;
     for (int a = 0; a < 3; a++) {
         Undo u;
@@ -259,7 +253,8 @@ int look_safe_action(const Game *g, const float *q, int max_depth, long budget) 
     }
     for (int i = 0; i < 3; i++) {
         Game next = *g;
-        game_step_rel(&next, (Action)order[i]);
+        Event ev = game_step_rel(&next, (Action)order[i]);
+        if (look_fair && ev == EV_ATE) next.food = (Point){-1, -1};
         if (next.alive && look_doomed(&next, max_depth, budget) != 1) {
             return order[i];
         }
