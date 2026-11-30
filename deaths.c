@@ -7,7 +7,9 @@
  * death: model, game, score, wall/body, had-an-alternative, moves doomed,
  * steps.)
  *
- * Plays N greedy games per model and records every state. For each death it
+ * Plays N greedy games per model and records every state. Each game's score
+ * and seed go to stderr; replay one with ./snake --seed S and the same model
+ * and look-ahead settings. For each death it
  * reports:
  *   - what was hit: the wall or the snake's own body
  *   - whether the final move had a non-fatal alternative ("blunder")
@@ -129,7 +131,9 @@ int main(int argc, char **argv) {
 
         for (int e = 0; e < games; e++) {
             Game g;
-            game_reset(&g, ((uint64_t)game_rand(&rng) << 32) | game_rand(&rng));
+            uint64_t seed = (uint64_t)game_rand(&rng) << 32;
+            seed |= game_rand(&rng);
+            game_reset(&g, seed);
             float x[FEAT_MAX];
             int t = 0;
             hist[0] = g;
@@ -142,10 +146,9 @@ int main(int argc, char **argv) {
                 hist[++t] = g;
             }
             score += g.score;
-            if (safe_mode) {
-                fprintf(stderr, "game %d: score %d, %s after %d steps\n", e,
-                        g.score, g.alive ? "starved" : "died", t);
-            }
+            fprintf(stderr, "game %d: score %d, %s after %d steps, seed %llu\n", e,
+                    g.score, g.alive ? "starved" : "died", t,
+                    (unsigned long long)seed);
             if (g.alive) continue; // starved or ran out of steps: not a death
             deaths++;
 

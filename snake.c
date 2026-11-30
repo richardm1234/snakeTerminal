@@ -314,6 +314,9 @@ static Action cnnPolicy(const Game *g, const void *agent) {
 // --delay MS: microseconds per AI move, overriding the menu's speed (-1: use the menu)
 static long ai_delay = -1;
 
+// Decides where the food appears: the same seed and player replay the same game.
+static uint64_t game_seed;
+
 // Let a trained agent play. Returns the final score.
 // Keys while it plays: + faster, - slower, q quit.
 int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
@@ -359,6 +362,7 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
                  QL_STARVE_STEPS(g->len));
         mvprintw(5, 2*WIDTH + 1, "Speed: %ld ms/move (+ faster, - slower)   ",
                  delay / 1000);
+        mvprintw(6, 2*WIDTH + 1, "Seed: %llu", (unsigned long long)game_seed);
         refresh();
         if (think_us < delay) {
             usleep(delay - think_us);
@@ -369,11 +373,13 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
 
 int main(int argc, char *argv[]) {
     // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [--look-depth N]
-    //         [--look-budget N] [--delay MS] [leaderboard file]
+    //         [--look-budget N] [--delay MS] [--seed N] [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
     int lookahead = 0, look_depth = LOOK_DEPTH;
     long look_budget = LOOK_BUDGET;
+    int seeded = 0;
+    game_seed = (uint64_t)time(NULL);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--lookahead")) {
             lookahead = 1;
@@ -386,6 +392,15 @@ int main(int argc, char *argv[]) {
         } else if (!strcmp(argv[i], "--delay") && i + 1 < argc) {
             ai_delay = atol(argv[++i]) * 1000L; // ms -> us
             if (ai_delay < 0) ai_delay = 0;
+        } else if (!strcmp(argv[i], "--seed") && i + 1 < argc) {
+            char *end;
+            const char *arg = argv[++i];
+            game_seed = strtoull(arg, &end, 10);
+            if (arg[0] < '0' || arg[0] > '9' || *end) {
+                fprintf(stderr, "--seed needs a whole number, got '%s'\n", arg);
+                return 1;
+            }
+            seeded = 1;
         } else if (!strcmp(argv[i], "--dqn") && i + 1 < argc) {
             dqn_path = argv[++i];
         } else if (!strcmp(argv[i], "--cnn") && i + 1 < argc) {
@@ -395,7 +410,7 @@ int main(int argc, char *argv[]) {
         } else {
             fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
                             "[--look-depth N] [--look-budget N] [--delay MS] "
-                            "[leaderboard]\n", argv[0]);
+                            "[--seed N] [leaderboard]\n", argv[0]);
             return 1;
         }
     }
@@ -411,7 +426,7 @@ int main(int argc, char *argv[]) {
     initColors();
 
     Game g;
-    game_reset(&g, (uint64_t)time(NULL));
+    game_reset(&g, game_seed);
 
     drawMenu();
     bool funky = false;
@@ -434,7 +449,7 @@ int main(int argc, char *argv[]) {
         gameOver(g.score, g.len);
         usleep(1500000);
         endwin();
-        printf("AI score: %d\n", g.score);
+        printf("AI score: %d (seed %llu)\n", g.score, (unsigned long long)game_seed);
         return 0;
     }
 
@@ -463,7 +478,7 @@ int main(int argc, char *argv[]) {
         usleep(1500000);
         endwin();
         nn_free(&d.net);
-        printf("DQN score: %d\n", g.score);
+        printf("DQN score: %d (seed %llu)\n", g.score, (unsigned long long)game_seed);
         return 0;
     }
 
@@ -486,7 +501,7 @@ int main(int argc, char *argv[]) {
         endwin();
         cnn_cache_free(&c.cache);
         cnn_free(&c.net);
-        printf("CNN score: %d\n", g.score);
+        printf("CNN score: %d (seed %llu)\n", g.score, (unsigned long long)game_seed);
         return 0;
     }
 
@@ -546,7 +561,11 @@ int main(int argc, char *argv[]) {
     endwin();
 
     // Put score on leaderboard
-    leaderboard(g.score, path);
+    if (seeded) {
+        printf("Not on the leaderboard: a chosen seed can be practised\n");
+    } else {
+        leaderboard(g.score, path);
+    }
     printf("Score : %d\n", g.score);
     printf("Thanks for playing\n");
 
