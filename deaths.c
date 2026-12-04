@@ -1,7 +1,8 @@
 /*
  * How does a trained snake die?
  *
- *   ./deaths [--games N] [--safe] [--fair] [--depth N] [--budget N] model.bin...
+ *   ./deaths [--games N] [--skip N] [--safe] [--fair] [--depth N] [--budget N]
+ *            [--plan N] [--c C] [--outcomes K] [--no-veto] model.bin...
  *
  * (DQN models from train_dqn. Set DEATHS_CSV=file to also get one line per
  * death: model, game, score, wall/body, had-an-alternative, moves doomed,
@@ -25,6 +26,13 @@
  * The search knows where future food will appear, which makes --safe slightly
  * optimistic. --fair (implies --safe) takes that knowledge away. --depth and
  * --budget change the search limits.
+ *
+ * --plan N plays with the tree search planner instead (planner.h, PLANNER.md):
+ * N simulations per move, exploration --c, --outcomes food guesses per meal,
+ * and the look-ahead veto at --depth/--budget unless --no-veto.
+ *
+ * --skip N starts at game N (the same seeds as a longer run), so a run can be
+ * split over several processes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +42,7 @@
 #include "game.h"
 #include "lookahead.h"
 #include "nn.h"
+#include "planner.h"
 
 #define MAX_STEPS 20000
 #define NODE_BUDGET 2000000L
@@ -77,6 +86,9 @@ static int safe_mode; // --safe: never pick a move that leads to a doomed state
 static int safe_fair; // --fair: ... without knowing where future food appears
 static int safe_depth = LOOK_DEPTH;
 static long safe_budget = LOOK_BUDGET;
+static int plan_mode; // --plan N: the tree search planner with N simulations
+static PlanCfg plan_cfg;
+static FeatType net_feat;
 
 // The network's choice, or with --safe the best-rated move whose next state
 // is not doomed (falling back to the network's choice if every move is).
@@ -84,6 +96,7 @@ static Action choose(const Net *net, const Game *g, const float *x) {
     NNCache c;
     nn_forward(net, x, &c);
     const float *q = c.a[NN_LAYERS];
+    if (plan_mode) return plan_action(net, net_feat, g, &plan_cfg, NULL);
     if (safe_mode) {
         look_fair = safe_fair;
         Action a = (Action)look_safe_action(g, q, safe_depth, safe_budget);
@@ -96,8 +109,9 @@ static Action choose(const Net *net, const Game *g, const float *x) {
 }
 
 int main(int argc, char **argv) {
-    int games = 100;
+    int games = 100, skip = 0;
     int first = 1;
+    plan_default(&plan_cfg);
     for (; first < argc && argv[first][0] == '-'; first++) {
         if (!strcmp(argv[first], "--games") && first + 1 < argc) {
             games = atoi(argv[++first]);
@@ -109,6 +123,22 @@ int main(int argc, char **argv) {
             safe_depth = atoi(argv[++first]);
         } else if (!strcmp(argv[first], "--budget") && first + 1 < argc) {
             safe_budget = atol(argv[++first]);
+        } else if (!strcmp(argv[first], "--plan") && first + 1 < argc) {
+            plan_mode = 1;
+            plan_cfg.sims = atoi(argv[++first]);
+        } else if (!strcmp(argv[first], "--c") && first + 1 < argc) {
+            plan_cfg.c = (float)atof(argv[++first]);
+        } else if (!strcmp(argv[first], "--outcomes") && first + 1 < argc) {
+            plan_cfg.outcomes = atoi(argv[++first]);
+            if (plan_cfg.outcomes < 1) plan_cfg.outcomes = 1;
+            if (plan_cfg.outcomes > 8) plan_cfg.outcomes = 8;
+        } else if (!strcmp(argv[first], "--no-veto")) {
+            plan_cfg.veto = 0;
+        } else if (!strcmp(argv[first], "--skip") && first + 1 < argc) {
+            skip = atoi(argv[++first]); // start at game N (to split a run)
+        } else {
+            fprintf(stderr, "unknown option %s\n", argv[first]);
+            return 1;
         }
     }
     printf("%-18s %6s %6s %5s %5s %7s %8s %8s %8s %7s %7s\n", "model", "score",
@@ -121,7 +151,12 @@ int main(int argc, char **argv) {
             printf("%s: could not load\n", argv[f]);
             continue;
         }
+        net_feat = (FeatType)feat;
+        // The veto uses the same limits as --safe (--depth, --budget).
+        plan_cfg.veto_depth = safe_depth;
+        plan_cfg.veto_budget = safe_budget;
         uint64_t rng = 12345;
+        for (int e = 0; e < skip; e++) { game_rand(&rng); game_rand(&rng); }
         int score = 0, deaths = 0, wall = 0, body = 0, blunder = 0;
         int doom1 = 0, doom9 = 0, doom10 = 0, unknown = 0;
         double area_ratio = 0.0;
@@ -129,7 +164,7 @@ int main(int argc, char **argv) {
         FILE *out = NULL;
         if (getenv("DEATHS_CSV")) out = fopen(getenv("DEATHS_CSV"), "a");
 
-        for (int e = 0; e < games; e++) {
+        for (int e = skip; e < skip + games; e++) {
             Game g;
             uint64_t seed = (uint64_t)game_rand(&rng) << 32;
             seed |= game_rand(&rng);

@@ -1,8 +1,8 @@
 # -fopenmp lets train_cnn split each batch over several CPU cores (cnn.c).
 CFLAGS = -O2 -fopenmp -Wall -Wextra
 LDLIBS = -lm
-CORE = game.c qlearn.c nn.c dqn.c cnn.c lookahead.c
-HEADERS = game.h qlearn.h nn.h dqn.h cnn.h lookahead.h
+CORE = game.c qlearn.c nn.c dqn.c cnn.c lookahead.c planner.c
+HEADERS = game.h qlearn.h nn.h dqn.h cnn.h lookahead.h planner.h
 
 all: snake train train_dqn train_cnn test deaths
 

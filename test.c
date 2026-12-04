@@ -12,6 +12,7 @@
 #include "game.h"
 #include "lookahead.h"
 #include "nn.h"
+#include "planner.h"
 #include "qlearn.h"
 
 static int failures = 0;
@@ -294,6 +295,41 @@ static void test_space_feature(void) {
     dqn_features(FEAT_SPACE, &g, x);
     CHECK(fabsf(x[FEAT_VIEW_N + ACT_LEFT] - 7.0f / 9.0f) < 1e-6f);
     CHECK(x[FEAT_VIEW_N + ACT_RIGHT] == 1.0f); // capped: room for the body
+}
+
+static void test_planner(void) {
+    // An untrained network is enough: these are rules every network obeys.
+    Net net;
+    uint64_t seed = 7;
+    CHECK(nn_init(&net, FEAT_SPACE_N, 32, 3, &seed));
+    // The pocket from test_space_feature: left enters a pocket of 8 cells
+    // that a length-9 snake cannot fit in (doomed), straight is the wall.
+    Game g;
+    game_reset(&g, 5);
+    Point hook[9] = {{5, 1}, {5, 2}, {5, 3}, {4, 3}, {3, 3},
+                     {2, 3}, {1, 3}, {1, 4}, {2, 4}};
+    g.len = 9;
+    g.dir = DIR_UP;
+    memcpy(g.body, hook, sizeof(hook));
+    g.food = (Point){6, 1}; // right next to the head: the tree will eat it
+
+    PlanCfg cfg;
+    plan_default(&cfg);
+    PlanInfo a, b;
+    CHECK(plan_action(&net, FEAT_SPACE, &g, &cfg, &a) == ACT_RIGHT);
+    CHECK(a.visits[ACT_STRAIGHT] == 0); // a deadly move is never explored
+    CHECK(a.visits[0] + a.visits[1] + a.visits[2] == cfg.sims);
+    CHECK(a.vetoed[ACT_LEFT] || a.visits[ACT_RIGHT] >= a.visits[ACT_LEFT]);
+
+    // No peeking: the game's random state decides where the next food will
+    // appear. Change it, and the search must not notice anything.
+    g.rng = 0x1234567ULL;
+    plan_action(&net, FEAT_SPACE, &g, &cfg, &b);
+    for (int k = 0; k < 3; k++) {
+        CHECK(a.visits[k] == b.visits[k]);
+        CHECK(a.value[k] == b.value[k]);
+    }
+    nn_free(&net);
 }
 
 static void test_doomed(void) {
@@ -601,6 +637,7 @@ int main(void) {
     test_double_target();
     test_nstep_return();
     test_doomed();
+    test_planner();
     test_space_feature();
     test_hunger_feature();
     test_view_is_egocentric();

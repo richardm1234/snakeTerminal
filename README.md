@@ -53,3 +53,16 @@ everywhere, it can look at a much bigger window around the head.
 
 [CNN_TUTORIAL.md](CNN_TUTORIAL.md) explains convolutions, their backprop, and compares the
 results with the DQN.
+
+# AI player (planner: tree search + DQN)
+
+The search half of AlphaZero: before each move, a Monte Carlo Tree Search tries a few hundred
+possible futures, using a trained DQN to judge positions. No extra training.
+
+``` Bash
+./train_dqn --features space --steps 1500000 --seed 2 --out long_dqn.bin  # or use your own
+./snake --dqn long_dqn.bin --plan 300 --look-depth 60 --look-budget 200000
+                          # pick "Watch DQN(6)"; --seed N replays a game
+```
+
+[PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps.

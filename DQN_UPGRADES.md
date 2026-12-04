@@ -484,7 +484,8 @@ current search. The best game is out of 300 look-ahead games.
   look-ahead** (+1.0 and +0.6, less than the spread between seeds).
 - **The filter only vetoes.** It never steers towards a good position, so
   it leaves the network free to walk into a trap beyond its horizon. A
-  planner that also judges the positions it reaches is the next idea.
+  planner that also judges the positions it reaches is the next idea:
+  [PLANNER.md](PLANNER.md) does that, and reaches 149.5 on the same model.
 
 ```sh
 ./train_dqn --features space --steps 1500000 --seed 2 --eval 500 --out long_dqn.bin

@@ -8,6 +8,7 @@
 #include "cnn.h"
 #include "dqn.h"
 #include "lookahead.h"
+#include "planner.h"
 #include "game.h"
 #include "nn.h"
 #include "qlearn.h"
@@ -286,11 +287,14 @@ typedef struct {
     int lookahead; // --lookahead: skip moves the search says are doomed
     int depth;     // search depth and node budget (--look-depth, --look-budget)
     long budget;
+    int plan;      // --plan N: the tree search planner (planner.h) picks moves
+    PlanCfg cfg;
 } DQNAgent;
 
 static Action dqnPolicy(const Game *g, const void *agent) {
     const DQNAgent *d = agent;
     float x[FEAT_MAX];
+    if (d->plan) return plan_action(&d->net, d->feat, g, &d->cfg, NULL);
     dqn_features(d->feat, g, x);
     if (d->lookahead) {
         NNCache c;
@@ -354,9 +358,10 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
             break; // stuck in a loop
         }
         render(g, false);
-        mvprintw(3, 2*WIDTH + 1, policy == dqnPolicy &&
-                 ((const DQNAgent *)agent)->lookahead ?
-                 "AI is playing (look-ahead)" : "AI is playing");
+        const DQNAgent *dqn = policy == dqnPolicy ? agent : NULL;
+        mvprintw(3, 2*WIDTH + 1, "%s", dqn && dqn->plan ? "AI is playing (planner)   " :
+                 dqn && dqn->lookahead ? "AI is playing (look-ahead)" :
+                 "AI is playing");
         // How close it is to the starvation limit, which ends the game.
         mvprintw(4, 2*WIDTH + 1, "Hunger: %d / %d   ", g->steps_since_food,
                  QL_STARVE_STEPS(g->len));
@@ -373,11 +378,14 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
 
 int main(int argc, char *argv[]) {
     // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [--look-depth N]
-    //         [--look-budget N] [--delay MS] [--seed N] [leaderboard file]
+    //         [--look-budget N] [--plan N] [--plan-c C] [--delay MS] [--seed N]
+    //         [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
     int lookahead = 0, look_depth = LOOK_DEPTH;
     long look_budget = LOOK_BUDGET;
+    int plan_sims = 0;
+    float plan_c = -1.0f;
     int seeded = 0;
     game_seed = (uint64_t)time(NULL);
     for (int i = 1; i < argc; i++) {
@@ -389,6 +397,10 @@ int main(int argc, char *argv[]) {
         } else if (!strcmp(argv[i], "--look-budget") && i + 1 < argc) {
             look_budget = atol(argv[++i]);
             lookahead = 1;
+        } else if (!strcmp(argv[i], "--plan") && i + 1 < argc) {
+            plan_sims = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--plan-c") && i + 1 < argc) {
+            plan_c = (float)atof(argv[++i]);
         } else if (!strcmp(argv[i], "--delay") && i + 1 < argc) {
             ai_delay = atol(argv[++i]) * 1000L; // ms -> us
             if (ai_delay < 0) ai_delay = 0;
@@ -409,7 +421,8 @@ int main(int argc, char *argv[]) {
             path = argv[i];
         } else {
             fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
-                            "[--look-depth N] [--look-budget N] [--delay MS] "
+                            "[--look-depth N] [--look-budget N] [--plan N] "
+                            "[--plan-c C] [--delay MS] "
                             "[--seed N] [leaderboard]\n", argv[0]);
             return 1;
         }
@@ -465,6 +478,12 @@ int main(int argc, char *argv[]) {
         d.lookahead = lookahead;
         d.depth = look_depth;
         d.budget = look_budget;
+        plan_default(&d.cfg);
+        d.plan = plan_sims > 0;
+        d.cfg.sims = plan_sims;
+        if (plan_c >= 0.0f) d.cfg.c = plan_c;
+        d.cfg.veto_depth = look_depth; // the planner's safety net
+        d.cfg.veto_budget = look_budget;
         if (d.net.n[0] != dqn_feature_count(d.feat)) {
             endwin();
             printf("%s expects %d inputs, but the %s features have %d now "
