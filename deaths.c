@@ -31,6 +31,7 @@
  * N simulations per move, exploration --c, --outcomes food guesses per meal,
  * and the look-ahead veto at --depth/--budget unless --no-veto.
  *
+ * --quick skips the death analysis (much faster; the death columns stay 0).
  * --skip N starts at game N (the same seeds as a longer run), so a run can be
  * split over several processes.
  */
@@ -109,7 +110,7 @@ static Action choose(const Net *net, const Game *g, const float *x) {
 }
 
 int main(int argc, char **argv) {
-    int games = 100, skip = 0;
+    int games = 100, skip = 0, quick = 0;
     int first = 1;
     plan_default(&plan_cfg);
     for (; first < argc && argv[first][0] == '-'; first++) {
@@ -134,6 +135,8 @@ int main(int argc, char **argv) {
             if (plan_cfg.outcomes > 8) plan_cfg.outcomes = 8;
         } else if (!strcmp(argv[first], "--no-veto")) {
             plan_cfg.veto = 0;
+        } else if (!strcmp(argv[first], "--quick")) {
+            quick = 1; // only play and print the scores: no death analysis
         } else if (!strcmp(argv[first], "--skip") && first + 1 < argc) {
             skip = atoi(argv[++first]); // start at game N (to split a run)
         } else {
@@ -184,7 +187,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "game %d: score %d, %s after %d steps, seed %llu\n", e,
                     g.score, g.alive ? "starved" : "died", t,
                     (unsigned long long)seed);
-            if (g.alive) continue; // starved or ran out of steps: not a death
+            if (g.alive || quick) continue; // starved or ran out of steps: not a death
             deaths++;
 
             const Game *pre = &hist[t - 1]; // the state the fatal move was made in

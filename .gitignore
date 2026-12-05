@@ -64,3 +64,5 @@ train_cnn
 deaths
 test
 *.bin
+alphazero
+*.dat

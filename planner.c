@@ -272,6 +272,7 @@ Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
             info->value[a] = value(r, a);
             info->net_q[a] = r->q[a];
             info->vetoed[a] = vetoed[a];
+            info->deadly[a] = r->kind[a] == E_DEAD;
         }
         info->nodes = pool_n;
     }

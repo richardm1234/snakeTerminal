@@ -38,6 +38,7 @@ typedef struct {
     float value[3]; // its average return (network guess + simulations)
     float net_q[3]; // what the network alone said
     int vetoed[3];  // 1: the look-ahead said this move is doomed
+    int deadly[3];  // 1: this move dies at once (wall or body)
     int nodes;      // positions in the tree
 } PlanInfo;
 

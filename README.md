@@ -65,4 +65,6 @@ possible futures, using a trained DQN to judge positions. No extra training.
                           # pick "Watch DQN(6)"; --seed N replays a game
 ```
 
-[PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps.
+[PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps. Its
+last section tries AlphaZero's other half, training the network on the planner's games
+(`./alphazero`), and why that did not pay off here.

@@ -305,18 +305,126 @@ exploration, `--outcomes K` the food guesses per meal, `--no-veto` turns the
 safety net off. `--skip N` starts at game N, to split a run over several
 cores.
 
-## 8. Next: the other half of AlphaZero
+## 8. The other half of AlphaZero: learning from the planner
 
-The planner is now a better player than the network it uses. AlphaZero's
-second idea is to **train the network to imitate the planner**:
+The planner is a better player than the network it uses (149.5 against
+85.6). AlphaZero's second idea is to **train the network on the planner's
+games**: if the network learns what the search found, the search starts from
+a better guess next time, and so on. We tried it. It did not pay off here,
+and why is worth knowing.
 
-1. play games with the planner;
-2. for every position, store which moves the search visited (a better
-   policy than the network's) and how the game ended (a real value, not a
-   guess);
-3. train the network on that, so it predicts the planner's choices;
-4. a better network makes a better planner: go to 1.
+### What we built (`alphazero.c`)
 
-Each loop, the network learns what the search found, and the search starts
-from a better guess. That is real training time, so it is worth doing only
-now that we know the search helps.
+One round:
+
+1. **Play.** The planner (100 simulations, with the veto) plays 60 games
+   with the current network. These are different games from the 100 used
+   for evaluation (their own random seeds).
+2. **Record** every position (about 300 000 per round) with a training
+   target for each move the network can learn from:
+   - the move the planner played: the real rewards of the next 10 moves,
+     then the search's estimate from there ("10-step return", as in MuZero);
+   - a move that dies at once: −10, exactly;
+   - another move the search tried at least 10 times: the played move's
+     target plus the search's estimate of how much better or worse it is;
+   - a move the veto forbade, or one the search barely tried: nothing (we
+     have no good value for it).
+3. **Train.** Fit the network's three Q-outputs to these targets (Huber
+   loss, Adam, learning rate 3·10⁻⁴, 2 passes), starting from the current
+   network, on this round's and the previous round's positions.
+
+The network keeps its shape (3 Q-values), so the planner, `./snake` and
+`./deaths` work with it unchanged.
+
+```sh
+make alphazero
+for k in 0 1 2 3; do                       # 60 games, 4 processes in parallel
+  ./alphazero play long_dqn.bin r1_$k.dat --games 15 --first $((k * 15)) &
+done; wait
+./alphazero train long_dqn.bin az_r1.bin r1_*.dat
+./deaths --quick --games 100 az_r1.bin    # the network alone
+./deaths --quick --games 100 --plan 100 --depth 60 --budget 200000 az_r1.bin
+```
+
+Round 2 plays with `az_r1.bin`, uses `--first 100` to `145` (new games),
+and trains on `r1_*.dat r2_*.dat`. A round takes about 5 minutes on 4 cores,
+plus the evaluation.
+
+### Two mistakes on the way
+
+**Targets on different scales.** The first version used the search's own
+estimate as the target for the moves *not* played, and the real return for
+the move played. But the search's estimate turned out to be about 2 points
+*lower* than what really happened (the old network expects less than the
+planner achieves). So every position taught the network "the move the
+planner played is 2 points better than the others", whatever the search
+said. The network learned to copy the planner (agreement went from 65% to
+86%) and dropped to 67.9 alone. The fix is the "played move's target plus
+the search's difference" rule above: all three targets get the same real
+anchor.
+
+**Noisy targets.** Using the whole real return to the end of the game made
+the targets noisy: where food appears is luck, and every meal adds its own
+luck. The 10-step return cut the training error a lot (held-out loss 3.3 →
+2.4), but changed the scores by less than the noise. So noise was not what
+held it back.
+
+### Results
+
+The same 100 games as in section 7, each round compared with the start,
+game by game:
+
+| | network alone | planner (100 sims) | search's error |
+|---|---|---|---|
+| `long_dqn.bin` (start) | 83.2 | 152.8 | −1.8 |
+| round 1 | 76.7 (−6.5 ± 3.2) | 141.7 (−11.1 ± 5.6) | −1.8 |
+| round 2 | 69.2 (−14.1 ± 3.1) | 154.3 (+1.5 ± 5.2) | −1.2 |
+| round 3 | 64.3 (−18.9 ± 3.0) | 151.8 (−1.0 ± 6.1) | −0.9 |
+
+"Search's error" is the search's estimate for the move it played minus the
+real return that followed, averaged over the self-play positions.
+
+Three rounds, and:
+
+- **The network alone gets worse every round.** It agrees with the planner
+  more and more (65% → 86%) but plays worse on its own.
+- **The planner does not get better.** After a dip in round 1 it is back to
+  where it started, within noise.
+- **The network does get more accurate** at predicting what the planner will
+  achieve: the search's error shrank from −1.8 to −0.9.
+
+### Why, as far as we can tell
+
+These are explanations that fit the numbers, not proven causes.
+
+**It learns the values of a player with a safety net.** The targets are what
+the *planner* achieves from a position, and the planner has the search and
+the veto to get it out of trouble. A risky move is worth more to a player
+that will be rescued. The network alone has no rescue, so values learned
+from the planner make it bolder than it can afford. It also only ever sees
+the positions the planner gets into, which are the good ones. The bad
+positions it reaches when playing alone are no longer in its training data,
+so it forgets about them.
+
+**More accurate values are not better decisions.** The planner chooses by
+comparing moves. The network got better at the overall level of a position
+(the search's error halved) but not, it seems, at the *differences between
+moves*, which is what the search needs. The level is easy: it is roughly
+"how far is the food". The differences are about traps far ahead, and a
+network that sees a 9 × 9 window plus three free-space numbers may simply
+not have the information to judge them.
+
+**It is small and short.** AlphaZero trained on millions of games, with a
+large network and a separate policy output. Here: 180 games, two small
+hidden layers, and 3 Q-values doing both jobs. It might work at a much
+larger scale. But nothing in three rounds pointed upwards for the network
+alone, so we stopped there rather than spend hours on hope.
+
+### What this means
+
+The search is the strong part: it turns an 83-point network into a
+150-point player without any training. Training the network on the search's
+games, as done here, did not make either one better. The trained models are
+`az_r1.bin` to `az_r3.bin` (`az_r1_unanchored.bin` and `az_r1_mc.bin` are
+the two first attempts); the best setup is still `long_dqn.bin` with the
+planner.
