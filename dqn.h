@@ -12,14 +12,14 @@
  * trained from a replay buffer against a slowly updated target network.
  */
 
-// What the network sees.
+// What the network sees. The numbers are stored in model files, so they never
+// change. 2 and 3 were "tail" and "hunger", removed because they did not help
+// (the code is at the git tag dqn-starve, see DQN_UPGRADES.md).
 typedef enum {
-    FEAT_SMALL, // the same 14 bits as the Q-table (ql_state), as 0/1 floats
-    FEAT_VIEW,  // a window around the head, rotated so "up" is the heading
-    FEAT_TAIL,  // FEAT_VIEW plus where the tail is
-    FEAT_HUNGER, // FEAT_VIEW plus how close the snake is to starving
-    FEAT_SPACE,  // FEAT_VIEW plus the free area each move leads into
-    FEAT_REACH   // FEAT_SPACE plus: can the head still reach the tail after each move
+    FEAT_SMALL = 0, // the same 14 bits as the Q-table (ql_state), as 0/1 floats
+    FEAT_VIEW = 1,  // a window around the head, rotated so "up" is the heading
+    FEAT_SPACE = 4, // FEAT_VIEW plus the free area each move leads into
+    FEAT_REACH = 5  // FEAT_SPACE plus: can the head still reach the tail after each move
 } FeatType;
 
 #define VIEW_R 4                   // window radius: 2R+1 cells across (4 gives 9 x 9)
@@ -30,18 +30,11 @@ typedef enum {
 #define DQN_VIEW_EXTRA 5
 #define DQN_VIEW_COUNT(r) (2 * (2 * (r) + 1) * (2 * (r) + 1) + DQN_VIEW_EXTRA)
 #define FEAT_VIEW_N DQN_VIEW_COUNT(VIEW_R)
-// + tail ahead/behind/left/right + distance to the tail
-#define FEAT_TAIL_N (FEAT_VIEW_N + 5)
-// + hunger: steps since food / the starvation limit (0 after eating, 1 = starving)
-#define FEAT_HUNGER_N (FEAT_VIEW_N + 1)
 // + for straight, left, right: free cells reachable after that move / length
 #define FEAT_SPACE_N (FEAT_VIEW_N + 3)
 // + for straight, left, right: 1 if the head can still follow its tail after it
 #define FEAT_REACH_N (FEAT_SPACE_N + 3)
 #define FEAT_MAX FEAT_REACH_N
-_Static_assert(FEAT_TAIL_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
-_Static_assert(FEAT_HUNGER_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
-_Static_assert(FEAT_SPACE_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
 
 // Free cells the head could reach after taking action a (0 if a is deadly),
 // counting the tail's cell as free. A flood fill; stops once it has `cap`.
@@ -51,6 +44,7 @@ int dqn_free_area(const Game *g, Action a, int cap);
 _Static_assert(FEAT_MAX <= NN_MAX,
                "too many view inputs: raise NN_MAX in nn.h or lower VIEW_R");
 
+// 0 for a feature number this version does not know (e.g. a retired one).
 int dqn_feature_count(FeatType f);
 const char *dqn_feature_name(FeatType f);
 

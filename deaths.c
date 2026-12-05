@@ -1,7 +1,7 @@
 /*
  * How does a trained snake die?
  *
- *   ./deaths [--games N] [--skip N] [--safe] [--fair] [--depth N] [--budget N]
+ *   ./deaths [--games N] [--skip N] [--safe] [--depth N] [--budget N]
  *            [--plan N] [--c C] [--outcomes K] [--no-veto] model.bin...
  *
  * (DQN models from train_dqn. Set DEATHS_CSV=file to also get one line per
@@ -23,9 +23,11 @@
  *
  * --safe plays with a look-ahead filter instead: the network's best move,
  * unless a search (30 moves deep at most) says it leads to a doomed state.
- * The search knows where future food will appear, which makes --safe slightly
- * optimistic. --fair (implies --safe) takes that knowledge away. --depth and
- * --budget change the search limits.
+ * Like the planner, it does not know where future food will appear. --depth
+ * and --budget change the search limits.
+ *
+ * The death analysis is different: it runs after the game, so it may use the
+ * real future food spots ("was this state really lost?").
  *
  * --plan N plays with the tree search planner instead (planner.h, PLANNER.md):
  * N simulations per move, exploration --c, --outcomes food guesses per meal,
@@ -51,7 +53,10 @@
 static int max_horizon = 100;
 
 static int doomed(const Game *g) { // 1 doomed, 0 safe, -1 unknown
-    return look_doomed(g, max_horizon, NODE_BUDGET);
+    look_knows_future = 1; // after the game: the real future is known
+    int r = look_doomed(g, max_horizon, NODE_BUDGET);
+    look_knows_future = 0;
+    return r;
 }
 
 // Cells reachable from the head through free cells (the tail counts as free).
@@ -84,7 +89,6 @@ static int is_wall(Point p) {
 
 static Game hist[MAX_STEPS + 1];
 static int safe_mode; // --safe: never pick a move that leads to a doomed state
-static int safe_fair; // --fair: ... without knowing where future food appears
 static int safe_depth = LOOK_DEPTH;
 static long safe_budget = LOOK_BUDGET;
 static int plan_mode; // --plan N: the tree search planner with N simulations
@@ -98,12 +102,7 @@ static Action choose(const Net *net, const Game *g, const float *x) {
     nn_forward(net, x, &c);
     const float *q = c.a[NN_LAYERS];
     if (plan_mode) return plan_action(net, net_feat, g, &plan_cfg, NULL);
-    if (safe_mode) {
-        look_fair = safe_fair;
-        Action a = (Action)look_safe_action(g, q, safe_depth, safe_budget);
-        look_fair = 0; // the death analysis uses the real future
-        return a;
-    }
+    if (safe_mode) return (Action)look_safe_action(g, q, safe_depth, safe_budget);
     int best = 0;
     for (int a = 1; a < 3; a++) if (q[a] > q[best]) best = a;
     return (Action)best;
@@ -118,8 +117,6 @@ int main(int argc, char **argv) {
             games = atoi(argv[++first]);
         } else if (!strcmp(argv[first], "--safe")) {
             safe_mode = 1;
-        } else if (!strcmp(argv[first], "--fair")) {
-            safe_mode = safe_fair = 1;
         } else if (!strcmp(argv[first], "--depth") && first + 1 < argc) {
             safe_depth = atoi(argv[++first]);
         } else if (!strcmp(argv[first], "--budget") && first + 1 < argc) {
@@ -155,6 +152,11 @@ int main(int argc, char **argv) {
             continue;
         }
         net_feat = (FeatType)feat;
+        if (net.n[0] != dqn_feature_count(net_feat)) {
+            printf("%s: made for other features (retired, or VIEW_R changed) - "
+                   "train it again\n", argv[f]);
+            continue;
+        }
         // The veto uses the same limits as --safe (--depth, --budget).
         plan_cfg.veto_depth = safe_depth;
         plan_cfg.veto_budget = safe_budget;

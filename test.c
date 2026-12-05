@@ -253,20 +253,6 @@ static void test_double_target(void) {
     CHECK(fabsf(dqn_target_double(-10.0f, 1, 0.5f, q_online, q_target) + 10.0f) < 1e-6f);
 }
 
-static void test_hunger_feature(void) {
-    Game g;
-    float x[FEAT_MAX];
-    game_reset(&g, 3);
-    CHECK(dqn_features(FEAT_HUNGER, &g, x) == FEAT_HUNGER_N);
-    CHECK(x[FEAT_VIEW_N] == 0.0f); // just started: not hungry
-    g.steps_since_food = QL_STARVE_STEPS(g.len) / 2;
-    dqn_features(FEAT_HUNGER, &g, x);
-    CHECK(fabsf(x[FEAT_VIEW_N] - 0.5f) < 1e-6f);
-    g.steps_since_food = QL_STARVE_STEPS(g.len) + 1; // past the limit: capped at 1
-    dqn_features(FEAT_HUNGER, &g, x);
-    CHECK(x[FEAT_VIEW_N] == 1.0f);
-}
-
 static void test_space_feature(void) {
     // The dead end from test_doomed: every move is deadly, so no room.
     Game g;
@@ -383,15 +369,14 @@ static void test_doomed(void) {
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
     g.len = 5;
 
-    // Fair mode must not crash on, or look past, food it eats on the way.
-    look_fair = 1;
+    // It must not crash on, or look past, food it eats on the way: after the
+    // meal it does not know where the next food is.
     g.len = 4;
     g.food = (Point){1, 4};
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 0);
     g.len = 5;
     CHECK(look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1);
     g.food = (Point){20, 10};
-    look_fair = 0;
 
     // The same snake in open space is fine.
     for (int i = 0; i < 5; i++) { g.body[i].x += 10; g.body[i].y += 5; }
@@ -436,25 +421,6 @@ static void test_view_is_egocentric(void) {
     CHECK(obstacle[view_cell(0, 1)] == 1.0f);
     CHECK(obstacle[view_cell(0, -1)] == 0.0f);
     CHECK(extra[2] == 1.0f); // food (to the east) is on the left when heading down
-}
-
-static void test_tail_features(void) {
-    Game g;
-    float x[FEAT_MAX];
-    float *tail = x + FEAT_VIEW_N;
-
-    // Heading up, body bends right: the tail is behind and to the right.
-    Point body[] = {{10, 10}, {10, 11}, {11, 11}, {12, 11}};
-    setup(&g, body, 4, DIR_UP, (Point){20, 5});
-    CHECK(dqn_features(FEAT_TAIL, &g, x) == FEAT_TAIL_N);
-    CHECK(tail[0] == 0.0f && tail[1] == 1.0f); // behind
-    CHECK(tail[2] == 0.0f && tail[3] == 1.0f); // right
-    CHECK(fabsf(tail[4] - 3.0f / (WIDTH - 3 + HEIGHT - 3)) < 1e-6f);
-
-    // The view part is the same as FEAT_VIEW.
-    float v[FEAT_MAX];
-    dqn_features(FEAT_VIEW, &g, v);
-    CHECK(memcmp(x, v, sizeof(float) * FEAT_VIEW_N) == 0);
 }
 
 // Same idea as test_gradient_check, for the convolutional network: every
@@ -673,9 +639,7 @@ int main(void) {
     test_planner();
     test_reach_feature();
     test_space_feature();
-    test_hunger_feature();
     test_view_is_egocentric();
-    test_tail_features();
     test_cnn_gradient_check();
     test_conv_shift();
     test_cnn_threads_agree();

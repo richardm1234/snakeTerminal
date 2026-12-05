@@ -21,7 +21,6 @@ make
 ./test
 ./train_dqn --features small    # same inputs as the Q-table
 ./train_dqn --features view     # a 9x9 window around the head
-./train_dqn --features tail     # the window plus where the tail is (section 10)
 ./snake                         # pick "Watch DQN(6)"
 ```
 
@@ -577,7 +576,9 @@ to enter).
 ### Experiment: telling it where the tail is
 
 That suggests an obvious fix: `--features tail` adds 5 inputs to the view, built the same
-way as the food direction (`tail_features` in `dqn.c`):
+way as the food direction (`tail_features` in `dqn.c`). It has since been removed from
+`main` because it did not help; `git checkout dqn-starve` has the code, and `git switch
+main` comes back.
 
 * tail ahead / behind / left / right of the head, relative to the heading,
 * the distance to the tail, scaled to 0..1.
@@ -655,7 +656,7 @@ Some habits that help:
    Atari screens. Done in [CNN_TUTORIAL.md](CNN_TUTORIAL.md).
 6. **Reward shaping, again.** Try `--shaping`-style rewards (+1 closer to the food, −1
    farther) in `train_dqn.c`. Did it help the table? Does it help here?
-7. **Make the tail feature work.** Train `--features tail` for longer
-   (`--steps 1200000`): does it catch up with `view` once long snakes are common in the
-   replay buffer? Or replace the 4 direction bits with "is the tail reachable from the
-   cell ahead?" (a flood fill that stops at the tail).
+7. **Make the tail feature work.** Replace the 4 direction bits with "is the tail
+   reachable from the cell ahead?" (a flood fill that stops at the tail). Done:
+   `--features reach` in [DQN_UPGRADES.md](DQN_UPGRADES.md). Alone it plays about as
+   well as before; as the planner's guide it helps a lot.

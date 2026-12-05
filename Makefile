@@ -4,7 +4,7 @@ LDLIBS = -lm
 CORE = game.c qlearn.c nn.c dqn.c cnn.c lookahead.c planner.c
 HEADERS = game.h qlearn.h nn.h dqn.h cnn.h lookahead.h planner.h
 
-all: snake train train_dqn train_cnn test deaths alphazero
+all: snake train train_dqn train_cnn test deaths
 
 snake: snake.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) snake.c $(CORE) -o snake -lncurses $(LDLIBS)
@@ -21,9 +21,6 @@ train_cnn: train_cnn.c $(CORE) $(HEADERS)
 deaths: deaths.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) deaths.c $(CORE) -o deaths $(LDLIBS)
 
-alphazero: alphazero.c $(CORE) $(HEADERS)
-	$(CC) $(CFLAGS) alphazero.c $(CORE) -o alphazero $(LDLIBS)
-
 test: test.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) test.c $(CORE) -o test $(LDLIBS)
 
@@ -31,6 +28,6 @@ check: test
 	./test
 
 clean:
-	rm -f snake train train_dqn train_cnn test deaths alphazero
+	rm -f snake train train_dqn train_cnn test deaths
 
 .PHONY: all check clean

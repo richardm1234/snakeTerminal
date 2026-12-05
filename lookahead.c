@@ -31,7 +31,7 @@ static long nodes, limit;
 // A flood fill costs far more than a move, so only check every few levels.
 #define ROOM_EVERY 8
 
-int look_fair = 0;
+int look_knows_future = 0;
 
 static int is_wall(Point p) {
     return p.x <= 0 || p.x >= WIDTH - 1 || p.y <= 0 || p.y >= HEIGHT - 1;
@@ -108,7 +108,7 @@ static int step(Action a, Undo *u) {
         occ[last.y][last.x]++;
         len++;
         u->ate = 1;
-        if (look_fair) { // nobody knows where the next food will be
+        if (!look_knows_future) { // nobody knows where the next food will be
             food = (Point){-1, -1};
             return len >= MAX_LEN ? -1 : 1;
         }
@@ -260,7 +260,7 @@ int look_safe_action(const Game *g, const float *q, int max_depth, long budget) 
     for (int i = 0; i < 3; i++) {
         Game next = *g;
         Event ev = game_step_rel(&next, (Action)order[i]);
-        if (look_fair && ev == EV_ATE) next.food = (Point){-1, -1};
+        if (!look_knows_future && ev == EV_ATE) next.food = (Point){-1, -1};
         if (next.alive && look_doomed(&next, max_depth, budget) != 1) {
             return order[i];
         }

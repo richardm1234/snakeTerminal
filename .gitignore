@@ -64,5 +64,6 @@ train_cnn
 deaths
 test
 *.bin
+# built at the git tag alphazero (git checkout alphazero)
 alphazero
 *.dat

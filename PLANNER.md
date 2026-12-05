@@ -195,8 +195,7 @@ position where the snake is about to eat, then changes the game's hidden
 random state and runs it again. The search must come out identical, visit
 for visit. To check that this test can fail, a deliberately cheating version
 of the planner (keeping the game's real next food) was run against it: it
-fails, as it should. The veto runs in its fair mode (`--fair` in
-[DQN_UPGRADES.md](DQN_UPGRADES.md)) for the same reason.
+fails, as it should. The veto's look-ahead does not know future food either.
 
 ## 6. What went wrong
 
@@ -295,7 +294,7 @@ Reproduce:
 
 ```sh
 ./deaths --games 100 --plan 300 --depth 60 --budget 200000 long_dqn.bin 2> games.txt
-./deaths --games 100 --fair --depth 60 --budget 200000 long_dqn.bin   # veto alone
+./deaths --games 100 --safe --depth 60 --budget 200000 long_dqn.bin   # veto alone
 ```
 
 `games.txt` lists each game's score and seed; `./snake --dqn long_dqn.bin
@@ -336,8 +335,12 @@ One round:
 The network keeps its shape (3 Q-values), so the planner, `./snake` and
 `./deaths` work with it unchanged.
 
+This code is no longer on `main` (it did not help); it is kept at the git
+tag `alphazero`. `git checkout alphazero` gets that version, `git switch main`
+comes back.
+
 ```sh
-make alphazero
+git checkout alphazero && make alphazero
 for k in 0 1 2 3; do                       # 60 games, 4 processes in parallel
   ./alphazero play long_dqn.bin r1_$k.dat --games 15 --first $((k * 15)) &
 done; wait

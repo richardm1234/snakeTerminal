@@ -248,9 +248,7 @@ Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
     Action choice = (Action)order[0];
     if (c->veto) {
         // The safety net: skip a move the exhaustive look-ahead proves is
-        // doomed (fair mode: it does not know future food either).
-        int old_fair = look_fair;
-        look_fair = 1;
+        // doomed (it does not know future food either).
         for (int i = 0; i < 3; i++) {
             int a = order[i];
             if (r->kind[a] == E_DEAD) { vetoed[a] = 1; continue; }
@@ -264,7 +262,6 @@ Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
             choice = (Action)a;
             break;
         }
-        look_fair = old_fair;
     }
     if (info) {
         for (int a = 0; a < 3; a++) {

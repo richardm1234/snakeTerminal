@@ -35,9 +35,9 @@ A second agent replaces the Q-table with a small neural network, written from sc
 ```
 
 `--features small` gives the network the same 14 inputs as the Q-table; `--features view`
-gives it a 9×9 window around the head; `--features tail` adds where the tail is (an
-experiment that didn't help). [DQN_TUTORIAL.md](DQN_TUTORIAL.md) explains how it works and
-compares all three.
+gives it a 9×9 window around the head. [DQN_TUTORIAL.md](DQN_TUTORIAL.md) explains how it
+works and compares the two. `--features space` and `--features reach` add a few inputs
+about the room each move leaves ([DQN_UPGRADES.md](DQN_UPGRADES.md)).
 
 # AI player (convolutional network)
 
@@ -69,4 +69,4 @@ This is the best setup so far: about 191 on average.
 
 [PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps. Its
 last section tries AlphaZero's other half, training the network on the planner's games
-(`./alphazero`), and why that did not pay off here.
+(`./alphazero`, kept at the git tag `alphazero`), and why that did not pay off here.

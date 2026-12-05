@@ -8,23 +8,21 @@
 
 int dqn_feature_count(FeatType f) {
     switch (f) {
+        case FEAT_SMALL: return FEAT_SMALL_N;
         case FEAT_VIEW: return FEAT_VIEW_N;
-        case FEAT_TAIL: return FEAT_TAIL_N;
-        case FEAT_HUNGER: return FEAT_HUNGER_N;
         case FEAT_SPACE: return FEAT_SPACE_N;
         case FEAT_REACH: return FEAT_REACH_N;
-        default:        return FEAT_SMALL_N;
+        default:        return 0; // unknown or retired
     }
 }
 
 const char *dqn_feature_name(FeatType f) {
     switch (f) {
+        case FEAT_SMALL: return "small";
         case FEAT_VIEW: return "view";
-        case FEAT_TAIL: return "tail";
-        case FEAT_HUNGER: return "hunger";
         case FEAT_SPACE: return "space";
         case FEAT_REACH: return "reach";
-        default:        return "small";
+        default:        return "unknown";
     }
 }
 
@@ -90,30 +88,6 @@ static int view_features(const Game *g, float *x) {
     return dqn_view(g, VIEW_R, x);
 }
 
-// The view, plus where the tail is. The tail is the one part of the body that
-// is always safe to follow (it moves away every step), and for a long snake it
-// is usually outside the window.
-static int tail_features(const Game *g, float *x) {
-    view_features(g, x);
-    float *tail = x + FEAT_VIEW_N;
-    Point head = g->body[0], end = g->body[g->len - 1];
-    relative_direction(g, end, tail);
-    // Manhattan distance, scaled so the farthest two interior cells give 1.
-    int dist = abs(end.x - head.x) + abs(end.y - head.y);
-    tail[4] = (float)dist / (WIDTH - 3 + HEIGHT - 3);
-    return FEAT_TAIL_N;
-}
-
-// The view plus one number: how far the snake is through its starvation
-// limit. Without it, starving would end episodes at a moment the network
-// cannot see coming.
-static int hunger_features(const Game *g, float *x) {
-    view_features(g, x);
-    float h = (float)g->steps_since_food / (float)QL_STARVE_STEPS(g->len);
-    x[FEAT_VIEW_N] = h < 1.0f ? h : 1.0f;
-    return FEAT_HUNGER_N;
-}
-
 int dqn_free_area(const Game *g, Action a, int cap) {
     Dir d = game_turn(g->dir, a);
     Point p = {g->body[0].x + DIR_DX[d], g->body[0].y + DIR_DY[d]};
@@ -177,11 +151,10 @@ static int reach_features(const Game *g, float *x) {
 int dqn_features(FeatType f, const Game *g, float *x) {
     switch (f) {
         case FEAT_VIEW: return view_features(g, x);
-        case FEAT_TAIL: return tail_features(g, x);
-        case FEAT_HUNGER: return hunger_features(g, x);
         case FEAT_SPACE: return space_features(g, x);
         case FEAT_REACH: return reach_features(g, x);
-        default:        return small_features(g, x);
+        case FEAT_SMALL: return small_features(g, x);
+        default:        return 0; // unknown or retired
     }
 }
 

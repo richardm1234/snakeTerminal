@@ -10,11 +10,14 @@
  * min(len, max_depth) steps: by then the whole body has moved on, so a
  * snake that survives that long has got out of whatever pocket it was in.
  *
- * By default the search uses the game's random number generator, so it knows
- * where future food will appear: slightly optimistic. With look_fair set it
- * only knows the food on the board now, and expects none after that.
+ * The search only knows the food on the board now, and expects none after
+ * the snake eats it: nobody can know where the next food will appear. With
+ * look_knows_future set, it uses the game's random number generator instead
+ * and knows exactly where future food appears. Only the after-the-game death
+ * analysis in deaths.c uses that (it asks "was this state really lost?").
+ * Measured: for playing, the two give the same results.
  */
-extern int look_fair;
+extern int look_knows_future;
 
 #define LOOK_DEPTH 30      // default search depth
 #define LOOK_BUDGET 20000L // default node limit per question

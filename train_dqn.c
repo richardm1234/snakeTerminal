@@ -1,7 +1,7 @@
 /*
  * Headless DQN trainer.
  *
- *   ./train_dqn [--features small|view|tail|hunger|space|reach] [--steps N] [--seed S]
+ *   ./train_dqn [--features small|view|space|reach] [--steps N] [--seed S]
  *               [--double] [--nstep N] [--gamma G] [--dueling] [--per]
  *               [--eval GAMES] [--hidden N] [--out snake_dqn.bin]
  *
@@ -13,13 +13,9 @@
  *   --per      prioritized experience replay
  * --eval GAMES sets how many games the final evaluation plays (default 100).
  * --hidden N sets the neurons per hidden layer (default 128, at most NN_MAX).
- * --starve-penalty P: starving (no food for 100 * length steps) ends the
- *   episode like a death, with reward -P. The default 0 keeps the old rule:
- *   starving is a time limit, with no penalty and no "done".
- * --doom-penalty P: a move into a doomed state (no sequence of moves
- *   survives the next steps, see lookahead.h) ends the episode right there,
- *   with reward -P. The network learns about a trap when it closes, not 10
- *   moves later when the snake finally hits itself.
+ *
+ * (--starve-penalty, --doom-penalty and the tail/hunger features did not help
+ * and were removed; they are at the git tags dqn-starve and dqn-doom.)
  */
 #include <math.h>
 #include <stdio.h>
@@ -29,7 +25,6 @@
 
 #include "dqn.h"
 #include "game.h"
-#include "lookahead.h"
 #include "nn.h"
 
 // Same rewards as train.c, so the two agents chase the same goal.
@@ -88,8 +83,6 @@ int main(int argc, char *argv[]) {
     int per = 0;
     int eval_games = 100;
     int hidden = HIDDEN;
-    float starve_penalty = 0.0f;
-    float doom_penalty = 0.0f;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--steps") && i + 1 < argc) {
@@ -102,16 +95,12 @@ int main(int argc, char *argv[]) {
                 feat = FEAT_SMALL;
             } else if (!strcmp(argv[i], "view")) {
                 feat = FEAT_VIEW;
-            } else if (!strcmp(argv[i], "tail")) {
-                feat = FEAT_TAIL;
-            } else if (!strcmp(argv[i], "hunger")) {
-                feat = FEAT_HUNGER;
             } else if (!strcmp(argv[i], "space")) {
                 feat = FEAT_SPACE;
             } else if (!strcmp(argv[i], "reach")) {
                 feat = FEAT_REACH;
             } else {
-                fprintf(stderr, "features must be small, view, tail, hunger, space or reach\n");
+                fprintf(stderr, "features must be small, view, space or reach\n");
                 return 1;
             }
         } else if (!strcmp(argv[i], "--double")) {
@@ -124,10 +113,6 @@ int main(int argc, char *argv[]) {
             dueling = 1;
         } else if (!strcmp(argv[i], "--per")) {
             per = 1;
-        } else if (!strcmp(argv[i], "--doom-penalty") && i + 1 < argc) {
-            doom_penalty = (float)atof(argv[++i]);
-        } else if (!strcmp(argv[i], "--starve-penalty") && i + 1 < argc) {
-            starve_penalty = (float)atof(argv[++i]);
         } else if (!strcmp(argv[i], "--eval") && i + 1 < argc) {
             eval_games = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--hidden") && i + 1 < argc) {
@@ -135,10 +120,9 @@ int main(int argc, char *argv[]) {
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             out = argv[++i];
         } else {
-            fprintf(stderr, "usage: %s [--features small|view|tail|hunger|space|reach] [--steps N] "
+            fprintf(stderr, "usage: %s [--features small|view|space|reach] [--steps N] "
                             "[--seed S] [--double] [--nstep N] [--gamma G] "
-                            "[--dueling] [--per] [--starve-penalty P] "
-                            "[--doom-penalty P] "
+                            "[--dueling] [--per] "
                             "[--eval GAMES] [--hidden N] [--out FILE]\n",
                     argv[0]);
             return 1;
@@ -182,17 +166,15 @@ int main(int argc, char *argv[]) {
     nn_copy(&target, &online);
 
     printf("Training %ld steps (features %s: %d inputs, %d hidden, seed %llu, "
-           "%d-step, gamma %.3f%s%s%s, starve penalty %g, doom penalty %g)\n",
+           "%d-step, gamma %.3f%s%s%s)\n",
            steps, dqn_feature_name(feat), nfeat, hidden, (unsigned long long)seed,
            nstep, gamma, double_dqn ? ", double DQN" : "",
-           dueling ? ", dueling" : "", per ? ", prioritized replay" : "",
-           starve_penalty, doom_penalty);
+           dueling ? ", dueling" : "", per ? ", prioritized replay" : "");
     printf("%8s %8s %9s %6s %6s %8s %8s\n", "steps", "episodes", "avg(100)",
            "max", "eps", "loss", "max Q");
 
     int recent[100] = {0};
     int episodes = 0, best = 0;
-    long doom_endings = 0; // episodes ended by --doom-penalty
     double loss_sum = 0.0, q_sum = 0.0;
     int loss_n = 0;
     clock_t start = clock();
@@ -219,18 +201,6 @@ int main(int argc, char *argv[]) {
         int done = (ev == EV_DIED || ev == EV_WON);
         int starved = !done && g.steps_since_food > QL_STARVE_STEPS(g.len);
         float r = reward(ev);
-        if (starved && starve_penalty != 0.0f) {
-            r = -starve_penalty; // starving now counts as a real ending
-            done = 1;
-        }
-        if (!done && doom_penalty != 0.0f &&
-            look_doomed(&g, LOOK_DEPTH, LOOK_BUDGET) == 1) {
-            // The snake is still alive, but every way out dies: treat this
-            // move as the fatal one.
-            r -= doom_penalty;
-            done = 1;
-            doom_endings++;
-        }
         memcpy(pend_s[pend_n], s, sizeof(float) * nfeat);
         pend_a[pend_n] = a;
         pend_r[pend_n] = r;
@@ -255,9 +225,8 @@ int main(int argc, char *argv[]) {
         }
         memcpy(s, s2, sizeof(float) * nfeat);
 
-        // Without --starve-penalty, starvation is a time limit, not a real
-        // game over (see train.c), so it ends the episode without being
-        // stored as done. Transitions still waiting for their nstep rewards
+        // Starvation is a time limit, not a real game over (see train.c), so
+        // it ends the episode without being stored as done. Transitions still waiting for their nstep rewards
         // are dropped.
         if (done || starved) {
             pend_n = 0;
@@ -296,10 +265,6 @@ int main(int argc, char *argv[]) {
         }
     }
     printf("Training took %.1f s\n", (double)(clock() - start) / CLOCKS_PER_SEC);
-    if (doom_penalty != 0.0f) {
-        printf("%ld of %d episodes ended in a doomed state\n", doom_endings,
-               episodes);
-    }
 
     int sum_greedy = 0, max_greedy = 0, sum_random = 0;
     for (int i = 0; i < eval_games; i++) {

@@ -1,11 +1,12 @@
 # DQN upgrades
 
 Four standard improvements to the DQN from [DQN_TUTORIAL.md](DQN_TUTORIAL.md),
-each on its own branch so it can be tried alone. Each one is a command-line
+each made on its own branch so it can be tried alone (the branches are now
+git tags, see below). Each one is a command-line
 flag that is off by default: without the flag, every branch trains exactly
 like `main` (same seed, same log, digit for digit).
 
-| Branch | Flag | What changes | Files |
+| Tag | Flag | What changes | Files |
 |---|---|---|---|
 | `dqn-double` | `--double` | how the target is computed | `dqn.c` |
 | `dqn-nstep` | `--nstep N`, `--gamma G` | what goes into the replay buffer | `dqn.c`, `train_dqn.c` |
@@ -16,10 +17,16 @@ like `main` (same seed, same log, digit for digit).
 | `dqn-doom` | `--doom-penalty P`; `./snake --lookahead` | the reward; a search at play time | `lookahead.c`, `train_dqn.c`, `snake.c` |
 | `main` | `--features space` | three inputs: the room each move leads into | `dqn.c` |
 
-All branches are merged into `main`, so every flag works there.
+All of them are merged into `main`, so the flags work there, except the
+ones that did not help: `--starve-penalty`, `--doom-penalty` and
+`--features hunger` were removed from `main` later (and `--features tail`
+from [DQN_TUTORIAL.md](DQN_TUTORIAL.md)). Each finished branch was turned into
+a git tag of the same name: a fixed bookmark on its last commit. To see or
+run that version:
 
 ```sh
-git switch dqn-double && make && ./train_dqn --features view --double --seed 1
+git checkout dqn-double && make && ./train_dqn --features view --double --seed 1
+git switch main     # back to the current version
 ```
 
 The motivation is the plateau at the end of [CNN_TUTORIAL.md](CNN_TUTORIAL.md):
@@ -214,7 +221,8 @@ address.
 
 ## Starving: a penalty and a hunger input (`dqn-starve`)
 
-Branch `dqn-starve` builds on `dqn-combined` and adds:
+Tag `dqn-starve` builds on `dqn-combined` and adds (the two flags are no
+longer on `main`; `git checkout dqn-starve` has them):
 
 - **`--starve-penalty P`:** starving (no food for 100 × length steps) ends the
   episode like a death, with reward −P. Without the flag it stays a time
@@ -329,11 +337,12 @@ move of being doomed, and almost all remaining deaths come from traps that
 close more than 10 moves out (beyond what the capped search sees) or from
 searches that ran out of budget.
 
-Caveat: the search uses the game's random generator, so it knows where the
-next food will appear. `./deaths --fair` takes that away (it only knows the
-food on the board now). It turns out not to matter for this filter: the 300
-depth-30 games of the three `space` models were identical move for move.
-The fair mode does run, and can disagree in positions built to provoke it.
+Caveat: this first search used the game's random generator, so it knew
+where the next food would appear. A fair version only knows the food on the
+board now. It turned out not to matter for this filter: the 300 depth-30
+games of the three `space` models were identical move for move. Still, the
+look-ahead is now always fair when playing; only the after-the-game death
+analysis in `./deaths` uses the real future.
 
 These numbers are from the first version of the search. The current one
 (next section but one) settles more positions and scores higher; see the
@@ -346,6 +355,8 @@ feature, then a planner that uses the network's values to judge the leaves
 of a look-ahead tree (the AlphaZero idea).
 
 ### Training on doom (`--doom-penalty P`)
+
+(Removed from `main` later; `git checkout dqn-doom` has it.)
 
 If the search knows when a trap closes, why not tell the network during
 training? `--doom-penalty 10` ends the episode with reward −10 at the first
@@ -534,7 +545,7 @@ which is where the planner needs a warning that a line of moves has closed
 the way out. See [PLANNER.md](PLANNER.md), section 9.
 
 ```sh
-git switch tail-reach && make
+make
 ./train_dqn --features reach --steps 1500000 --seed 4 --eval 500 --out reach_dqn.bin
 ```
 
@@ -568,16 +579,16 @@ under DQN, more capacity has not helped. What limits it seems to be what the
 network is shown and how it learns, not how many neurons it has.
 
 ```sh
-git switch bigger-net && make train_dqn
+make train_dqn
 ./train_dqn --features space --steps 1500000 --seed 2 --eval 500 --hidden 256 --out h256.bin
 ```
 
 Each run takes about 14 minutes (3 at once).
 
-To reproduce one row, switch to its branch and run, for example:
+To reproduce one row, check out its tag and run, for example:
 
 ```sh
-git switch dqn-nstep && make train_dqn
+git checkout dqn-nstep && make train_dqn
 ./train_dqn --features view --nstep 3 --gamma 0.99 --seed 2
 ```
 
