@@ -232,6 +232,12 @@ static int survives(int depth) {
     return unknown ? -1 : 0;
 }
 
+int look_can_reach_tail(const Game *g) {
+    if (!g->alive) return 0;
+    load(g);
+    return can_chase_tail();
+}
+
 int look_doomed(const Game *g, int max_depth, long budget) {
     if (!g->alive) return 1;
     load(g);

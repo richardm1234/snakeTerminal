@@ -22,6 +22,10 @@ extern int look_fair;
 // 1 doomed, 0 not doomed, -1 the search ran out of budget (unknown).
 int look_doomed(const Game *g, int max_depth, long budget);
 
+// Can the head follow its own tail from here (without eating)? 1 means the
+// snake is safe for good. A quick, sound check; 0 does not mean doomed.
+int look_can_reach_tail(const Game *g);
+
 // Of the three actions, the highest-rated one (by q) whose next state is
 // alive and not known to be doomed. Falls back to the highest-rated action.
 int look_safe_action(const Game *g, const float *q, int max_depth, long budget);

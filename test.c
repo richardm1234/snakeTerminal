@@ -332,6 +332,39 @@ static void test_planner(void) {
     nn_free(&net);
 }
 
+static void test_reach_feature(void) {
+    Game g;
+    float x[FEAT_MAX];
+    game_reset(&g, 5);
+    g.food = (Point){20, 10};
+    // A dead end: every move dies, so no move can reach the tail.
+    Point dead[5] = {{1, 1}, {2, 1}, {2, 2}, {1, 2}, {1, 3}};
+    g.len = 5;
+    g.dir = DIR_LEFT;
+    memcpy(g.body, dead, sizeof(dead));
+    CHECK(dqn_features(FEAT_REACH, &g, x) == FEAT_REACH_N);
+    for (int a = 0; a < 3; a++) CHECK(x[FEAT_SPACE_N + a] == 0.0f);
+
+    // A short snake in the open: every move keeps a way back to the tail.
+    Point line[3] = {{10, 5}, {9, 5}, {8, 5}};
+    g.len = 3;
+    g.dir = DIR_RIGHT;
+    memcpy(g.body, line, sizeof(line));
+    dqn_features(FEAT_REACH, &g, x);
+    for (int a = 0; a < 3; a++) CHECK(x[FEAT_SPACE_N + a] == 1.0f);
+
+    // The pocket from test_space_feature: straight is the wall (0), right
+    // leads into the open board (1).
+    Point hook[9] = {{5, 1}, {5, 2}, {5, 3}, {4, 3}, {3, 3},
+                     {2, 3}, {1, 3}, {1, 4}, {2, 4}};
+    g.len = 9;
+    g.dir = DIR_UP;
+    memcpy(g.body, hook, sizeof(hook));
+    dqn_features(FEAT_REACH, &g, x);
+    CHECK(x[FEAT_SPACE_N + ACT_STRAIGHT] == 0.0f);
+    CHECK(x[FEAT_SPACE_N + ACT_RIGHT] == 1.0f);
+}
+
 static void test_doomed(void) {
     // A length-5 snake whose head is in a 1-cell dead end: wall above and
     // left, its own body to the right and below. Every move dies.
@@ -638,6 +671,7 @@ int main(void) {
     test_nstep_return();
     test_doomed();
     test_planner();
+    test_reach_feature();
     test_space_feature();
     test_hunger_feature();
     test_view_is_egocentric();

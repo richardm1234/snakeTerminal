@@ -4,12 +4,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lookahead.h"
+
 int dqn_feature_count(FeatType f) {
     switch (f) {
         case FEAT_VIEW: return FEAT_VIEW_N;
         case FEAT_TAIL: return FEAT_TAIL_N;
         case FEAT_HUNGER: return FEAT_HUNGER_N;
         case FEAT_SPACE: return FEAT_SPACE_N;
+        case FEAT_REACH: return FEAT_REACH_N;
         default:        return FEAT_SMALL_N;
     }
 }
@@ -20,6 +23,7 @@ const char *dqn_feature_name(FeatType f) {
         case FEAT_TAIL: return "tail";
         case FEAT_HUNGER: return "hunger";
         case FEAT_SPACE: return "space";
+        case FEAT_REACH: return "reach";
         default:        return "small";
     }
 }
@@ -152,12 +156,31 @@ static int space_features(const Game *g, float *x) {
     return FEAT_SPACE_N;
 }
 
+// The space features plus, for each action, whether the head can still
+// follow its own tail afterwards (lookahead.h). A snake that can chase its
+// tail is safe for good, so this flags the moves that keep a way out. The
+// free-area numbers can't: a region can be big enough and still close up
+// before the body has moved out of it.
+static int reach_features(const Game *g, float *x) {
+    space_features(g, x);
+    for (int a = 0; a < 3; a++) {
+        Game next = *g;
+        Event ev = game_step_rel(&next, (Action)a);
+        // After a meal the game has already placed the next food with its
+        // own random numbers: forget it, nobody can know that yet.
+        if (ev == EV_ATE) next.food = (Point){-1, -1};
+        x[FEAT_SPACE_N + a] = (float)look_can_reach_tail(&next);
+    }
+    return FEAT_REACH_N;
+}
+
 int dqn_features(FeatType f, const Game *g, float *x) {
     switch (f) {
         case FEAT_VIEW: return view_features(g, x);
         case FEAT_TAIL: return tail_features(g, x);
         case FEAT_HUNGER: return hunger_features(g, x);
         case FEAT_SPACE: return space_features(g, x);
+        case FEAT_REACH: return reach_features(g, x);
         default:        return small_features(g, x);
     }
 }

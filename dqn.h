@@ -18,7 +18,8 @@ typedef enum {
     FEAT_VIEW,  // a window around the head, rotated so "up" is the heading
     FEAT_TAIL,  // FEAT_VIEW plus where the tail is
     FEAT_HUNGER, // FEAT_VIEW plus how close the snake is to starving
-    FEAT_SPACE   // FEAT_VIEW plus the free area each move leads into
+    FEAT_SPACE,  // FEAT_VIEW plus the free area each move leads into
+    FEAT_REACH   // FEAT_SPACE plus: can the head still reach the tail after each move
 } FeatType;
 
 #define VIEW_R 4                   // window radius: 2R+1 cells across (4 gives 9 x 9)
@@ -35,7 +36,10 @@ typedef enum {
 #define FEAT_HUNGER_N (FEAT_VIEW_N + 1)
 // + for straight, left, right: free cells reachable after that move / length
 #define FEAT_SPACE_N (FEAT_VIEW_N + 3)
-#define FEAT_MAX FEAT_TAIL_N
+// + for straight, left, right: 1 if the head can still follow its tail after it
+#define FEAT_REACH_N (FEAT_SPACE_N + 3)
+#define FEAT_MAX FEAT_REACH_N
+_Static_assert(FEAT_TAIL_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
 _Static_assert(FEAT_HUNGER_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
 _Static_assert(FEAT_SPACE_N <= FEAT_MAX, "FEAT_MAX must fit every feature set");
 
