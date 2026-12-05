@@ -47,6 +47,48 @@ void plan_default(PlanCfg *c) {
     c->veto_budget = 200000L;
 }
 
+void plan_memory_reset(PlanMemory *m) {
+    memset(m, 0, sizeof(*m));
+}
+
+// Everything that decides how the game goes on: body, heading and food.
+// (Not steps_since_food: two visits to the same position differ only there.)
+static uint64_t hash_full(const Game *g) {
+    uint64_t h = 0xCBF29CE484222325ULL;
+    for (int i = 0; i < g->len; i++) {
+        h ^= (uint64_t)(g->body[i].y * WIDTH + g->body[i].x);
+        h *= 0x100000001B3ULL;
+    }
+    h ^= (uint64_t)(g->dir + 8 * (g->food.y * WIDTH + g->food.x));
+    h *= 0x100000001B3ULL;
+    h ^= h >> 29;
+    return h ? h : 1;
+}
+
+// Is h in the set? With add, insert it if not.
+static int memory_has(PlanMemory *m, uint64_t h, int add) {
+    unsigned i = (unsigned)(h % PLAN_MEMORY);
+    while (m->seen[i]) {
+        if (m->seen[i] == h) return 1;
+        i = (i + 1) % PLAN_MEMORY;
+    }
+    if (add) {
+        m->seen[i] = h;
+        m->n++;
+    }
+    return 0;
+}
+
+// Remember g. After a meal (the length changed) the old positions can never
+// come back, so they are dropped.
+static void memory_add(PlanMemory *m, const Game *g) {
+    if (m->len != g->len || m->n >= PLAN_MEMORY / 2) {
+        plan_memory_reset(m);
+        m->len = g->len;
+    }
+    memory_has(m, hash_full(g), 1);
+}
+
 // A new tree position: ask the network about it once.
 static int new_node(const Game *g) {
     int i = pool_n++;
@@ -217,7 +259,7 @@ static uint64_t hash_position(const Game *g) {
 }
 
 Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
-                   PlanInfo *info) {
+                   PlanMemory *mem, PlanInfo *info) {
     net = n;
     feat = f;
     cfg = c;
@@ -244,22 +286,39 @@ Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
             }
         }
     }
-    int vetoed[3] = {0, 0, 0};
+    // Which moves lead back to a position seen since the last meal.
+    int repeat[3] = {0, 0, 0};
+    if (mem) {
+        memory_add(mem, g);
+        for (int a = 0; a < 3; a++) {
+            if (r->kind[a] == E_DEAD) continue;
+            Game next = *g;
+            if (game_step_rel(&next, (Action)a) == EV_NONE) {
+                repeat[a] = memory_has(mem, hash_full(&next), 0);
+            }
+        }
+    }
+    // The most explored move, except: never one the look-ahead proves is
+    // doomed (the safety net; it does not know future food either), and
+    // preferably not a repeat. If every safe move repeats, repeat.
+    int vetoed[3] = {0, 0, 0}, checked[3] = {0, 0, 0};
     Action choice = (Action)order[0];
-    if (c->veto) {
-        // The safety net: skip a move the exhaustive look-ahead proves is
-        // doomed (it does not know future food either).
+    int found = 0;
+    for (int pass = 0; pass < 2 && !found; pass++) {
         for (int i = 0; i < 3; i++) {
             int a = order[i];
             if (r->kind[a] == E_DEAD) { vetoed[a] = 1; continue; }
-            Game next = *g;
-            Event ev = game_step_rel(&next, (Action)a);
-            if (ev == EV_ATE) next.food = (Point){-1, -1};
-            if (look_doomed(&next, c->veto_depth, c->veto_budget) == 1) {
-                vetoed[a] = 1;
-                continue;
+            if (pass == 0 && repeat[a]) continue;
+            if (c->veto && !checked[a]) {
+                checked[a] = 1;
+                Game next = *g;
+                Event ev = game_step_rel(&next, (Action)a);
+                if (ev == EV_ATE) next.food = (Point){-1, -1};
+                vetoed[a] = look_doomed(&next, c->veto_depth, c->veto_budget) == 1;
             }
+            if (vetoed[a]) continue;
             choice = (Action)a;
+            found = 1;
             break;
         }
     }
@@ -270,6 +329,7 @@ Action plan_action(const Net *n, FeatType f, const Game *g, const PlanCfg *c,
             info->net_q[a] = r->q[a];
             info->vetoed[a] = vetoed[a];
             info->deadly[a] = r->kind[a] == E_DEAD;
+            info->repeat[a] = repeat[a];
         }
         info->nodes = pool_n;
     }

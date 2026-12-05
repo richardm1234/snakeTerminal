@@ -65,7 +65,7 @@ possible futures, using a trained DQN to judge positions. No extra training.
                           # pick "Watch DQN(6)"; --seed N replays a game
 ```
 
-This is the best setup so far: about 191 on average.
+This is the best setup so far: about 194 on average.
 
 [PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps. Its
 last section tries AlphaZero's other half, training the network on the planner's games

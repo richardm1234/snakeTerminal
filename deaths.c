@@ -2,7 +2,8 @@
  * How does a trained snake die?
  *
  *   ./deaths [--games N] [--skip N] [--safe] [--depth N] [--budget N]
- *            [--plan N] [--c C] [--outcomes K] [--no-veto] model.bin...
+ *            [--plan N] [--c C] [--outcomes K] [--no-veto] [--no-memory]
+ *            model.bin...
  *
  * (DQN models from train_dqn. Set DEATHS_CSV=file to also get one line per
  * death: model, game, score, wall/body, had-an-alternative, moves doomed,
@@ -31,7 +32,8 @@
  *
  * --plan N plays with the tree search planner instead (planner.h, PLANNER.md):
  * N simulations per move, exploration --c, --outcomes food guesses per meal,
- * and the look-ahead veto at --depth/--budget unless --no-veto.
+ * and the look-ahead veto at --depth/--budget unless --no-veto. --no-memory
+ * lets it walk back into positions seen since the last meal (planner.h).
  *
  * --quick skips the death analysis (much faster; the death columns stay 0).
  * --skip N starts at game N (the same seeds as a longer run), so a run can be
@@ -47,7 +49,11 @@
 #include "nn.h"
 #include "planner.h"
 
-#define MAX_STEPS 20000
+// A game ends by itself: dying, winning, or starving (no food for 100 x length
+// steps). MAX_STEPS is only a safety net. The death analysis looks back at
+// most HIST moves, so only the last HIST states are kept (a ring).
+#define MAX_STEPS 5000000
+#define HIST 4096
 #define NODE_BUDGET 2000000L
 
 static int max_horizon = 100;
@@ -87,12 +93,15 @@ static int is_wall(Point p) {
     return p.x <= 0 || p.x >= WIDTH - 1 || p.y <= 0 || p.y >= HEIGHT - 1;
 }
 
-static Game hist[MAX_STEPS + 1];
+static Game hist[HIST];
+#define H(i) hist[(i) % HIST]
 static int safe_mode; // --safe: never pick a move that leads to a doomed state
 static int safe_depth = LOOK_DEPTH;
 static long safe_budget = LOOK_BUDGET;
 static int plan_mode; // --plan N: the tree search planner with N simulations
 static PlanCfg plan_cfg;
+static PlanMemory plan_mem;
+static int use_memory = 1;
 static FeatType net_feat;
 
 // The network's choice, or with --safe the best-rated move whose next state
@@ -101,7 +110,8 @@ static Action choose(const Net *net, const Game *g, const float *x) {
     NNCache c;
     nn_forward(net, x, &c);
     const float *q = c.a[NN_LAYERS];
-    if (plan_mode) return plan_action(net, net_feat, g, &plan_cfg, NULL);
+    if (plan_mode) return plan_action(net, net_feat, g, &plan_cfg,
+                                     use_memory ? &plan_mem : NULL, NULL);
     if (safe_mode) return (Action)look_safe_action(g, q, safe_depth, safe_budget);
     int best = 0;
     for (int a = 1; a < 3; a++) if (q[a] > q[best]) best = a;
@@ -130,6 +140,8 @@ int main(int argc, char **argv) {
             plan_cfg.outcomes = atoi(argv[++first]);
             if (plan_cfg.outcomes < 1) plan_cfg.outcomes = 1;
             if (plan_cfg.outcomes > 8) plan_cfg.outcomes = 8;
+        } else if (!strcmp(argv[first], "--no-memory")) {
+            use_memory = 0;
         } else if (!strcmp(argv[first], "--no-veto")) {
             plan_cfg.veto = 0;
         } else if (!strcmp(argv[first], "--quick")) {
@@ -174,25 +186,30 @@ int main(int argc, char **argv) {
             uint64_t seed = (uint64_t)game_rand(&rng) << 32;
             seed |= game_rand(&rng);
             game_reset(&g, seed);
+            plan_memory_reset(&plan_mem);
             float x[FEAT_MAX];
             int t = 0;
-            hist[0] = g;
+            H(0) = g;
             Action last = ACT_STRAIGHT;
+            Event ev = EV_NONE;
             while (g.alive && g.steps_since_food <= QL_STARVE_STEPS(g.len) &&
                    t < MAX_STEPS) {
                 dqn_features((FeatType)feat, &g, x);
                 last = choose(&net, &g, x);
-                game_step_rel(&g, last);
-                hist[++t] = g;
+                ev = game_step_rel(&g, last);
+                t++;
+                H(t) = g;
             }
+            const char *end = ev == EV_WON ? "won"
+                              : !g.alive ? "died"
+                              : t >= MAX_STEPS ? "stopped" : "starved";
             score += g.score;
             fprintf(stderr, "game %d: score %d, %s after %d steps, seed %llu\n", e,
-                    g.score, g.alive ? "starved" : "died", t,
-                    (unsigned long long)seed);
-            if (g.alive || quick) continue; // starved or ran out of steps: not a death
+                    g.score, end, t, (unsigned long long)seed);
+            if (g.alive || ev == EV_WON || quick) continue; // not a death
             deaths++;
 
-            const Game *pre = &hist[t - 1]; // the state the fatal move was made in
+            const Game *pre = &H(t - 1); // the state the fatal move was made in
             Dir d = game_turn(pre->dir, last);
             Point hit = {pre->body[0].x + DIR_DX[d], pre->body[0].y + DIR_DY[d]};
             if (is_wall(hit)) wall++; else body++;
@@ -208,7 +225,8 @@ int main(int argc, char **argv) {
             // Walk back from the death until a state that was not doomed.
             int k = 1, unsure = 0;
             while (t - k >= 0) {
-                int r = doomed(&hist[t - k]);
+                if (k >= HIST) { unsure = 1; break; } // older states are gone
+                int r = doomed(&H(t - k));
                 if (r < 0) { unsure = 1; break; }
                 if (!r) break;
                 k++;
@@ -221,7 +239,7 @@ int main(int argc, char **argv) {
             else if (doomed_for <= 9) doom9++;
             else doom10++;
             if (!unsure && t - k + 1 <= t - 1) {
-                const Game *trap = &hist[t - k + 1]; // first doomed state
+                const Game *trap = &H(t - k + 1); // first doomed state
                 area_ratio += (double)free_area(trap) / trap->len;
                 area_n++;
             }

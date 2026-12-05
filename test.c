@@ -302,7 +302,7 @@ static void test_planner(void) {
     PlanCfg cfg;
     plan_default(&cfg);
     PlanInfo a, b;
-    CHECK(plan_action(&net, FEAT_SPACE, &g, &cfg, &a) == ACT_RIGHT);
+    CHECK(plan_action(&net, FEAT_SPACE, &g, &cfg, NULL, &a) == ACT_RIGHT);
     CHECK(a.visits[ACT_STRAIGHT] == 0); // a deadly move is never explored
     CHECK(a.visits[0] + a.visits[1] + a.visits[2] == cfg.sims);
     CHECK(a.vetoed[ACT_LEFT] || a.visits[ACT_RIGHT] >= a.visits[ACT_LEFT]);
@@ -310,7 +310,7 @@ static void test_planner(void) {
     // No peeking: the game's random state decides where the next food will
     // appear. Change it, and the search must not notice anything.
     g.rng = 0x1234567ULL;
-    plan_action(&net, FEAT_SPACE, &g, &cfg, &b);
+    plan_action(&net, FEAT_SPACE, &g, &cfg, NULL, &b);
     for (int k = 0; k < 3; k++) {
         CHECK(a.visits[k] == b.visits[k]);
         CHECK(a.value[k] == b.value[k]);

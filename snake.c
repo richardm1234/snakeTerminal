@@ -289,12 +289,13 @@ typedef struct {
     long budget;
     int plan;      // --plan N: the tree search planner (planner.h) picks moves
     PlanCfg cfg;
+    PlanMemory *mem; // positions since the last meal (NULL: --no-memory)
 } DQNAgent;
 
 static Action dqnPolicy(const Game *g, const void *agent) {
     const DQNAgent *d = agent;
     float x[FEAT_MAX];
-    if (d->plan) return plan_action(&d->net, d->feat, g, &d->cfg, NULL);
+    if (d->plan) return plan_action(&d->net, d->feat, g, &d->cfg, d->mem, NULL);
     dqn_features(d->feat, g, x);
     if (d->lookahead) {
         NNCache c;
@@ -378,7 +379,8 @@ int watchAI(Game *g, Policy policy, const void *agent, int delay_menu) {
 
 int main(int argc, char *argv[]) {
     // ./snake [--dqn FILE] [--cnn FILE] [--lookahead] [--look-depth N]
-    //         [--look-budget N] [--plan N] [--plan-c C] [--delay MS] [--seed N]
+    //         [--look-budget N] [--plan N] [--plan-c C] [--no-memory] [--delay MS]
+    //         [--seed N]
     //         [leaderboard file]
     const char *path = "leaderboard.txt";
     const char *dqn_path = DQN_PATH, *cnn_path = CNN_PATH;
@@ -386,6 +388,7 @@ int main(int argc, char *argv[]) {
     long look_budget = LOOK_BUDGET;
     int plan_sims = 0;
     float plan_c = -1.0f;
+    int plan_memory = 1; // --no-memory: the planner may repeat positions
     int seeded = 0;
     game_seed = (uint64_t)time(NULL);
     for (int i = 1; i < argc; i++) {
@@ -401,6 +404,8 @@ int main(int argc, char *argv[]) {
             plan_sims = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--plan-c") && i + 1 < argc) {
             plan_c = (float)atof(argv[++i]);
+        } else if (!strcmp(argv[i], "--no-memory")) {
+            plan_memory = 0;
         } else if (!strcmp(argv[i], "--delay") && i + 1 < argc) {
             ai_delay = atol(argv[++i]) * 1000L; // ms -> us
             if (ai_delay < 0) ai_delay = 0;
@@ -422,7 +427,7 @@ int main(int argc, char *argv[]) {
         } else {
             fprintf(stderr, "usage: %s [--dqn FILE] [--cnn FILE] [--lookahead] "
                             "[--look-depth N] [--look-budget N] [--plan N] "
-                            "[--plan-c C] [--delay MS] "
+                            "[--plan-c C] [--no-memory] [--delay MS] "
                             "[--seed N] [leaderboard]\n", argv[0]);
             return 1;
         }
@@ -482,6 +487,9 @@ int main(int argc, char *argv[]) {
         d.plan = plan_sims > 0;
         d.cfg.sims = plan_sims;
         if (plan_c >= 0.0f) d.cfg.c = plan_c;
+        static PlanMemory mem;
+        plan_memory_reset(&mem);
+        d.mem = plan_memory ? &mem : NULL;
         d.cfg.veto_depth = look_depth; // the planner's safety net
         d.cfg.veto_budget = look_budget;
         if (d.net.n[0] != dqn_feature_count(d.feat)) {

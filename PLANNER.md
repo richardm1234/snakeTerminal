@@ -442,13 +442,21 @@ follow its own tail afterwards? (`--features reach`, details in
 DQN_UPGRADES.md.)
 
 Alone, the new network is no better (78.6 vs 80.3 over 6 seeds). With the
-planner, it is much better:
+planner, it is much better. Each of the 6 `reach` seeds against `long_dqn.bin`
+(the best `space` model, 152.8), on the same 100 games:
 
-| planner, 100 sims, same 100 games | space | reach |
+| planner, 100 sims, games 0–99 | mean | vs `long_dqn.bin` |
 |---|---:|---:|
-| seed 2 | 152.8 | 187.5 (+34.7 ± 6.2) |
-| seed 4 | 153.9 | 195.3 (+41.4 ± 7.0) |
-| seed 6 | 155.9 | 156.4 (+0.5 ± 5.6) |
+| reach seed 1 | 171.1 | +18.3 ± 6.4 |
+| reach seed 2 | 191.1 | +38.2 ± 7.3 |
+| reach seed 3 | 167.6 | +14.8 ± 6.4 |
+| reach seed 4 | 198.4 | +45.5 ± 8.2 |
+| reach seed 5 | 177.5 | +24.7 ± 7.4 |
+| reach seed 6 | 156.4 | +3.5 ± 6.2 |
+
+Five of six seeds help clearly, by very different amounts; seed 6 not at
+all. (`space` seeds 4 and 6 with the planner score 153.9 and 155.9, about
+the same as `long_dqn.bin`, so it is the inputs, not the seed.)
 
 Why would an input that doesn't change the network's own play help the
 search so much? The search looks at hundreds of positions per move, many of
@@ -457,8 +465,7 @@ network's value is all it knows about each of them. "Can I still reach my
 tail from here?" is the most useful single fact about such a position, and
 now the network sees it.
 
-Two of six `reach` seeds trained badly, and seed 6 gave the planner nothing.
-So the model was picked fairly: by the training's own 500-game evaluation
+Because the seeds differ this much, the model was picked fairly: by the training's own 500-game evaluation
 (seed 4 scored best, 89.5), not by the planner games. Then it was checked on
 **100 fresh games** (200–299) that neither model had been chosen on, at the
 default 300 simulations:
@@ -466,14 +473,16 @@ default 300 simulations:
 | planner, 300 sims, games 200–299 | mean | median | worst | best |
 |---|---:|---:|---:|---:|
 | `long_dqn.bin` (space) | 157.1 | 154.5 | 72 | 250 |
-| **`reach_dqn.bin`** (reach, seed 4) | **191.2** | 188 | 86 | **333** |
+| **`reach_dqn.bin`** (reach, seed 4) | **194.3** | 188 | 86 | **636** |
 
-**+34.1 ± 6.4** points per game; better in 66 games, worse in 33. One game
-was still alive at 324 when `./deaths` stopped it at its 20 000-move limit,
-so 191.2 is slightly too low. At 100 simulations, 2–3 games in 100 starved
-(seeds 2 and 4), so the loop problem of section 6 is not completely gone; at
-300 simulations none did (the game listed as "starved" is that 20 000-move
-one).
+**+37.2 ± 7.5** points per game; better in 66 games, worse in 33. The best
+game filled 636 of the board's 684 cells before it starved: near a full
+board the food is often walled in by the snake's own body.
+
+(An earlier version of this section said 191.2, best 333, and that 2–3
+games in 100 starved. Wrong: `./deaths` stopped every game at 20 000 moves,
+and the best `reach` games are still alive by then. Those games were cut
+off, not starving. `./deaths` now plays every game to its real end.)
 
 The cost: the three extra inputs mean three tail checks per position, so the
 planner thinks about twice as long (about 7 ms per move at 300 simulations).
@@ -483,6 +492,54 @@ planner thinks about twice as long (about 7 ms per move at 300 simulations).
         --seed 15298355970843094676     # the 333 game; about 19 500 moves
 ```
 
-This is the best setup so far: 191 on average, from 83 for the network
+This is the best setup so far: 194 on average, from 83 for the network
 alone. The search did most of the work, and the right input made the search
 much better.
+
+## 10. Going in circles, again: a memory
+
+Played to their real end, the 600 games of the six seeds above still had 4
+that starved early, at a score of 0 to 3 (seeds 1 and 3), and so did one
+`long_dqn.bin` game. 300 simulations fixed only one of the four. Here is
+seed 3's game, move by move (`value` is the search's average per move:
+straight, left, right):
+
+```
+head 29,18  food 6,16 | visits   0 150 150 | value -10.00  1.56  1.55
+head 30,18            | visits 144 156   0 | value   1.56  1.56 -10.00
+head 30,17            | visits  99 110  91 | value   1.59  1.60  1.59
+head 29,17            | visits 103 108  89 | value   1.61  1.62  1.60
+head 29,18  (the same position as 4 moves ago, and so on until it starves)
+```
+
+The food is 23 cells away, much further than the search looks. Every safe
+move is worth about 1.6, the search can't tell them apart, and the snake
+circles a 2 × 2 square in the corner. This is the loop of section 6, in
+a form the fixes there don't catch.
+
+The fix uses one fact about the game: between two meals nothing is random.
+The same body, heading and food always lead to the same future. So if the
+snake comes back to a position it already had since its last meal, it is
+going in circles, and circling ends in starving. The planner now keeps a
+memory of the positions since the last meal (a hash set, emptied at every
+meal) and does not choose a move that leads back into one, unless every safe
+move does. Chess programs treat a repeated position specially for the same
+reason.
+
+It only ever changes a move that would repeat a position, which normal play
+almost never does. Measured, paired on the same games:
+
+| | without memory | with memory |
+|---|---:|---:|
+| reach seed 1, 100 sims, games 0–99 | 171.1, 3 starved | 176.5, 0 starved |
+| reach seed 4, 300 sims, games 200–299 | 194.3 | 194.3 (all 100 games identical) |
+
+On seed 1, exactly the 3 looping games changed (they now score 156–208), and
+the other 97 are identical, move for move. The looping seed 3 game scores 262,
+and `long_dqn.bin`'s looping game 125. The 333 game replays unchanged.
+
+What is left: near a full board (600+ of 684 cells), a few games starve
+because the food is walled in. That is a different problem (endgame play,
+see the `hamilton` branch for a player that fills the board).
+
+`--no-memory` (in `./snake` and `./deaths`) switches the memory off.

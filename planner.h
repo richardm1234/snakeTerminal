@@ -18,6 +18,12 @@
  * The planner does not know where food will appear after eating: in the
  * tree, each meal leads to a "chance" step that tries up to `outcomes`
  * random food spots (with its own random numbers, not the game's).
+ *
+ * Optionally it remembers the positions since the last meal (PlanMemory) and
+ * does not walk back into one. Between meals the game is deterministic, so
+ * coming back to the same position means going in circles, which ends in
+ * starving. Far from food the search can't see the food and every move looks
+ * the same, and without this memory the snake can circle forever.
  */
 
 typedef struct {
@@ -32,6 +38,16 @@ typedef struct {
 
 void plan_default(PlanCfg *cfg);
 
+#define PLAN_MEMORY 16384 // a hash set; when half full it forgets everything
+typedef struct {
+    int len;  // the snake's length when these positions were recorded
+    int n;    // positions stored
+    uint64_t seen[PLAN_MEMORY]; // position hashes, 0 = empty slot
+} PlanMemory;
+
+// Forget everything (call at the start of each game).
+void plan_memory_reset(PlanMemory *m);
+
 // What the search found at the root, for showing and explaining.
 typedef struct {
     int visits[3];  // how often each move was explored
@@ -39,11 +55,13 @@ typedef struct {
     float net_q[3]; // what the network alone said
     int vetoed[3];  // 1: the look-ahead said this move is doomed
     int deadly[3];  // 1: this move dies at once (wall or body)
+    int repeat[3];  // 1: this move leads back to a position seen since the last meal
     int nodes;      // positions in the tree
 } PlanInfo;
 
-// Choose a move for g. info may be NULL.
+// Choose a move for g. mem (may be NULL: no memory) records g and is used to
+// avoid repeats. info may be NULL.
 Action plan_action(const Net *net, FeatType feat, const Game *g,
-                   const PlanCfg *cfg, PlanInfo *info);
+                   const PlanCfg *cfg, PlanMemory *mem, PlanInfo *info);
 
 #endif
