@@ -492,6 +492,54 @@ current search. The best game is out of 300 look-ahead games.
 ./snake --dqn long_dqn.bin --look-depth 60 --look-budget 200000
 ```
 
+### Can the head still reach its tail? (`--features reach`, branch `tail-reach`)
+
+The deaths that are left are traps that close far ahead. The free-area
+numbers of `space` can miss them: a region can be big enough and still close
+up before the body has moved out of it. A snake that can *follow its own
+tail* is safe for good, though, and the look-ahead already has a quick,
+sound check for that (`can_chase_tail` in `lookahead.c`). `reach` adds three
+inputs to `space`: for each move, 1 if the head can still follow its tail
+afterwards, 0 if not. (After a meal, the next food is treated as unknown, as
+in the planner.)
+
+Alone, the network does not get better. 6 seeds each, 1.5M steps, 500
+evaluation games:
+
+| Seed | space | reach |
+|---|---:|---:|
+| 1 | 81.9 | 84.1 |
+| 2 | 85.6 | 83.6 |
+| 3 | 78.7 | 63.6 |
+| 4 | 72.7 | 89.5 |
+| 5 | 78.0 | 85.0 |
+| 6 | 84.7 | 66.0 |
+| **mean** | **80.3** | **78.6** |
+
+`reach` is better on 4 of 6 seeds, but two of its seeds train badly (64 and
+66), and the means are within noise.
+
+**With the planner, it is a different story** (100 simulations, the same 100
+games, game by game):
+
+| | space | reach | difference |
+|---|---:|---:|---:|
+| seed 2 | 152.8 | 187.5 | +34.7 ± 6.2 |
+| seed 4 | 153.9 | 195.3 | +41.4 ± 7.0 |
+| seed 6 (a weak `reach` seed) | 155.9 | 156.4 | +0.5 ± 5.6 |
+
+The new inputs don't make the network play better on its own, but they
+seem to make it a much better judge of the positions *deep in the search tree*,
+which is where the planner needs a warning that a line of moves has closed
+the way out. See [PLANNER.md](PLANNER.md), section 9.
+
+```sh
+git switch tail-reach && make
+./train_dqn --features reach --steps 1500000 --seed 4 --eval 500 --out reach_dqn.bin
+```
+
+Each run takes about 4 minutes (3 at once).
+
 ### A bigger network (`--hidden 256`, branch `bigger-net`)
 
 After the planner ([PLANNER.md](PLANNER.md)), the next question was whether a

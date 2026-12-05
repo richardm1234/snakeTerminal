@@ -60,10 +60,12 @@ The search half of AlphaZero: before each move, a Monte Carlo Tree Search tries 
 possible futures, using a trained DQN to judge positions. No extra training.
 
 ``` Bash
-./train_dqn --features space --steps 1500000 --seed 2 --out long_dqn.bin  # or use your own
-./snake --dqn long_dqn.bin --plan 300 --look-depth 60 --look-budget 200000
+./train_dqn --features reach --steps 1500000 --seed 4 --out reach_dqn.bin  # about 4 minutes
+./snake --dqn reach_dqn.bin --plan 300 --look-depth 60 --look-budget 200000
                           # pick "Watch DQN(6)"; --seed N replays a game
 ```
+
+This is the best setup so far: about 191 on average.
 
 [PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps. Its
 last section tries AlphaZero's other half, training the network on the planner's games

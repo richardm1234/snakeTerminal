@@ -428,3 +428,58 @@ games, as done here, did not make either one better. The trained models are
 `az_r1.bin` to `az_r3.bin` (`az_r1_unanchored.bin` and `az_r1_mc.bin` are
 the two first attempts); the best setup is still `long_dqn.bin` with the
 planner.
+
+## 9. A better judge: the `reach` inputs
+
+Section 8 ended with a guess: the network may lack the *information* to judge
+traps far ahead, and more neurons don't help with that (256 neurons were
+worse, see [DQN_UPGRADES.md](DQN_UPGRADES.md)). So instead of a bigger
+network, we gave it more information: for each move, can the head still
+follow its own tail afterwards? (`--features reach`, details in
+DQN_UPGRADES.md.)
+
+Alone, the new network is no better (78.6 vs 80.3 over 6 seeds). With the
+planner, it is much better:
+
+| planner, 100 sims, same 100 games | space | reach |
+|---|---:|---:|
+| seed 2 | 152.8 | 187.5 (+34.7 ± 6.2) |
+| seed 4 | 153.9 | 195.3 (+41.4 ± 7.0) |
+| seed 6 | 155.9 | 156.4 (+0.5 ± 5.6) |
+
+Why would an input that doesn't change the network's own play help the
+search so much? The search looks at hundreds of positions per move, many of
+them in situations the snake would never walk into on its own, and the
+network's value is all it knows about each of them. "Can I still reach my
+tail from here?" is the most useful single fact about such a position, and
+now the network sees it.
+
+Two of six `reach` seeds trained badly, and seed 6 gave the planner nothing.
+So the model was picked fairly: by the training's own 500-game evaluation
+(seed 4 scored best, 89.5), not by the planner games. Then it was checked on
+**100 fresh games** (200–299) that neither model had been chosen on, at the
+default 300 simulations:
+
+| planner, 300 sims, games 200–299 | mean | median | worst | best |
+|---|---:|---:|---:|---:|
+| `long_dqn.bin` (space) | 157.1 | 154.5 | 72 | 250 |
+| **`reach_dqn.bin`** (reach, seed 4) | **191.2** | 188 | 86 | **333** |
+
+**+34.1 ± 6.4** points per game; better in 66 games, worse in 33. One game
+was still alive at 324 when `./deaths` stopped it at its 20 000-move limit,
+so 191.2 is slightly too low. At 100 simulations, 2–3 games in 100 starved
+(seeds 2 and 4), so the loop problem of section 6 is not completely gone; at
+300 simulations none did (the game listed as "starved" is that 20 000-move
+one).
+
+The cost: the three extra inputs mean three tail checks per position, so the
+planner thinks about twice as long (about 7 ms per move at 300 simulations).
+
+```sh
+./snake --dqn reach_dqn.bin --plan 300 --look-depth 60 --look-budget 200000 --delay 20 \
+        --seed 15298355970843094676     # the 333 game; about 19 500 moves
+```
+
+This is the best setup so far: 191 on average, from 83 for the network
+alone. The search did most of the work, and the right input made the search
+much better.
