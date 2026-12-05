@@ -492,6 +492,40 @@ current search. The best game is out of 300 look-ahead games.
 ./snake --dqn long_dqn.bin --look-depth 60 --look-budget 200000
 ```
 
+### A bigger network (`--hidden 256`, branch `bigger-net`)
+
+After the planner ([PLANNER.md](PLANNER.md)), the next question was whether a
+network with twice the neurons per hidden layer (256 instead of 128) judges
+positions better. Same `space` features, 1.5M steps, 500 evaluation games:
+
+| Seed | 128 neurons | 256 neurons |
+|---|---:|---:|
+| 1 | 81.9 | 77.8 |
+| 2 | 85.6 | 78.7 |
+| 3 | 78.7 | 67.8 |
+| **mean** | **82.1** | **74.8** |
+
+Seed 2 on the same 100 games as the planner tables, compared game by game:
+
+| | 128 neurons | 256 neurons |
+|---|---:|---:|
+| network alone | 83.2 | 75.5 (−7.7 ± 3.2) |
+| planner, 100 simulations | 152.8 | 148.1 (−4.8 ± 6.7), 6 games starved |
+
+Worse on every seed, alone and with the planner. A bigger network has more
+weights to fit from the same 1.5M steps. More steps might close the gap (not
+measured), but nothing here suggests it would go beyond 128. This fits
+the earlier result with the 19×19 CNN ([CNN_TUTORIAL.md](CNN_TUTORIAL.md)):
+under DQN, more capacity has not helped. What limits it seems to be what the
+network is shown and how it learns, not how many neurons it has.
+
+```sh
+git switch bigger-net && make train_dqn
+./train_dqn --features space --steps 1500000 --seed 2 --eval 500 --hidden 256 --out h256.bin
+```
+
+Each run takes about 14 minutes (3 at once).
+
 To reproduce one row, switch to its branch and run, for example:
 
 ```sh

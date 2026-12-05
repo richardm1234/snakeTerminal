@@ -3,7 +3,7 @@
  *
  *   ./train_dqn [--features small|view|tail|hunger|space] [--steps N] [--seed S]
  *               [--double] [--nstep N] [--gamma G] [--dueling] [--per]
- *               [--eval GAMES] [--out snake_dqn.bin]
+ *               [--eval GAMES] [--hidden N] [--out snake_dqn.bin]
  *
  * The upgrades (all off by default, see DQN_UPGRADES.md):
  *   --double   Double DQN targets
@@ -12,6 +12,7 @@
  *   --dueling  a dueling output layer, Q = V + A - mean(A)
  *   --per      prioritized experience replay
  * --eval GAMES sets how many games the final evaluation plays (default 100).
+ * --hidden N sets the neurons per hidden layer (default 128, at most NN_MAX).
  * --starve-penalty P: starving (no food for 100 * length steps) ends the
  *   episode like a death, with reward -P. The default 0 keeps the old rule:
  *   starving is a time limit, with no penalty and no "done".
@@ -35,7 +36,7 @@
 #define REWARD_FOOD   10.0f
 #define REWARD_DEATH -10.0f
 
-#define HIDDEN 128        // neurons per hidden layer
+#define HIDDEN 128        // neurons per hidden layer; --hidden changes it
 #define GAMMA 0.95f       // default; --gamma changes it
 #define NSTEP_MAX 32
 #define LR 1e-3f          // Adam learning rate
@@ -86,6 +87,7 @@ int main(int argc, char *argv[]) {
     int dueling = 0;
     int per = 0;
     int eval_games = 100;
+    int hidden = HIDDEN;
     float starve_penalty = 0.0f;
     float doom_penalty = 0.0f;
 
@@ -126,6 +128,8 @@ int main(int argc, char *argv[]) {
             starve_penalty = (float)atof(argv[++i]);
         } else if (!strcmp(argv[i], "--eval") && i + 1 < argc) {
             eval_games = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--hidden") && i + 1 < argc) {
+            hidden = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             out = argv[++i];
         } else {
@@ -133,7 +137,7 @@ int main(int argc, char *argv[]) {
                             "[--seed S] [--double] [--nstep N] [--gamma G] "
                             "[--dueling] [--per] [--starve-penalty P] "
                             "[--doom-penalty P] "
-                            "[--eval GAMES] [--out FILE]\n",
+                            "[--eval GAMES] [--hidden N] [--out FILE]\n",
                     argv[0]);
             return 1;
         }
@@ -161,10 +165,11 @@ int main(int argc, char *argv[]) {
     Net online, target;
     Replay rb;
     int (*init)(Net *, int, int, int, uint64_t *) = dueling ? nn_init_dueling : nn_init;
-    if (!init(&online, nfeat, HIDDEN, QL_ACTIONS, &rng) ||
-        !init(&target, nfeat, HIDDEN, QL_ACTIONS, &rng)) {
+    if (hidden < 1 || hidden > NN_MAX ||
+        !init(&online, nfeat, hidden, QL_ACTIONS, &rng) ||
+        !init(&target, nfeat, hidden, QL_ACTIONS, &rng)) {
         fprintf(stderr, "could not create the network (%d inputs, %d hidden; "
-                        "NN_MAX is %d)\n", nfeat, HIDDEN, NN_MAX);
+                        "NN_MAX is %d)\n", nfeat, hidden, NN_MAX);
         return 1;
     }
     if (!replay_init(&rb, REPLAY_CAP, nfeat) ||
@@ -174,9 +179,9 @@ int main(int argc, char *argv[]) {
     }
     nn_copy(&target, &online);
 
-    printf("Training %ld steps (features %s: %d inputs, seed %llu, "
+    printf("Training %ld steps (features %s: %d inputs, %d hidden, seed %llu, "
            "%d-step, gamma %.3f%s%s%s, starve penalty %g, doom penalty %g)\n",
-           steps, dqn_feature_name(feat), nfeat, (unsigned long long)seed,
+           steps, dqn_feature_name(feat), nfeat, hidden, (unsigned long long)seed,
            nstep, gamma, double_dqn ? ", double DQN" : "",
            dueling ? ", dueling" : "", per ? ", prioritized replay" : "",
            starve_penalty, doom_penalty);
