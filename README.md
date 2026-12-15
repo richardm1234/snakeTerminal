@@ -83,4 +83,3 @@ Makefile builds the programs (snake, train, train_dqn, train_cnn, test, deaths) 
 
 Models (`*.bin`) and the leaderboard are created in the folder you run from, so every command above works unchanged.
 
-<!-- throwaway test of auto-merge -->
