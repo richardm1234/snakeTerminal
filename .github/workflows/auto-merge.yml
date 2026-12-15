@@ -9,14 +9,13 @@ on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
 
-permissions:
-  contents: write
-  pull-requests: write
-
 jobs:
   auto-merge:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
