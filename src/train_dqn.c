@@ -5,7 +5,7 @@
  *               [--double] [--nstep N] [--gamma G] [--dueling] [--per]
  *               [--eval GAMES] [--hidden N] [--out snake_dqn.bin]
  *
- * The upgrades (all off by default, see DQN_UPGRADES.md):
+ * The upgrades (all off by default, see docs/DQN_UPGRADES.md):
  *   --double   Double DQN targets
  *   --nstep N  store N-step returns instead of 1-step rewards
  *   --gamma G  discount (default 0.95)

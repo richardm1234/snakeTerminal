@@ -1,0 +1,34 @@
+name: Auto-merge
+
+# Turns on squash auto-merge for every pull request. GitHub then merges it once the
+# required checks are green. Pull requests that touch a path in .github/CODEOWNERS
+# also need a code owner's review, so auto-merge simply waits for a human there.
+# This workflow only labels those pull requests so they are easy to spot.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      # No checkout: pull_request_target must never run code from the pull request.
+      - name: Label pull requests that need a human review
+        run: |
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          important='^(\.github/|Makefile$|tests/|src/game\.[ch]$|src/dqn\.[ch]$)'
+          if echo "$files" | grep -Eq "$important"; then
+            gh pr edit "$PR" --repo "$REPO" --add-label "needs-human-review" || true
+          fi
+      - name: Enable squash auto-merge
+        run: gh pr merge "$PR" --repo "$REPO" --auto --squash

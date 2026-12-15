@@ -68,7 +68,7 @@ static int eval_episode(const CNN *net, CNNCache *c, float eps, uint64_t *rng) {
 int main(int argc, char *argv[]) {
     long steps = 600000;
     uint64_t seed = (uint64_t)time(NULL);
-    int radius = VIEW_R, threads = 4; // more rarely helps: see CNN_TUTORIAL.md
+    int radius = VIEW_R, threads = 4; // more rarely helps: see docs/CNN_TUTORIAL.md
     const char *out = "snake_cnn.bin";
 
     for (int i = 1; i < argc; i++) {

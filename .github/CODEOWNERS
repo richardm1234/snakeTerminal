@@ -1,0 +1,11 @@
+# Paths that need a human code-owner review before they can merge.
+# Everything else auto-merges once CI is green (see .github/workflows/auto-merge.yml).
+# Keep the "important" regex in auto-merge.yml in step with this list.
+
+/.github/        @richardm1234
+/Makefile        @richardm1234
+/tests/          @richardm1234
+/src/game.c      @richardm1234
+/src/game.h      @richardm1234
+/src/dqn.c       @richardm1234
+/src/dqn.h       @richardm1234
