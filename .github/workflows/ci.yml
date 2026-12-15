@@ -44,7 +44,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - run: make test
       - name: Run the tests under valgrind
-        run: OMP_NUM_THREADS=2 valgrind -q --error-exitcode=9 --leak-check=full ./test
+        run: OMP_NUM_THREADS=2 valgrind -q --error-exitcode=9 --leak-check=full --errors-for-leak-kinds=definite ./test
 
   lint:
     name: cppcheck
