@@ -6,7 +6,7 @@ name: Auto-merge
 # This workflow only labels those pull requests so they are easy to spot.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       REPO: ${{ github.repository }}
     steps:
-      # No checkout: pull_request_target must never run code from the pull request.
+      # No checkout: this job only talks to the GitHub API.
       - name: Label pull requests that need a human review
         run: |
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
