@@ -57,7 +57,7 @@ void ql_update(QTable *t, int s, int a, float r, int s2, int done,
     if (!done) {
         target += gamma * t->q[s2][ql_best(t, s2)];
     }
-    t->q[s][a] += alpha * (target - t->q[s][a]);
+    t->q[s][a] -= alpha * (target - t->q[s][a]);
 }
 
 int ql_visited(const QTable *t) {
