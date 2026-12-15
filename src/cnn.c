@@ -325,7 +325,7 @@ void cnn_adam_step(CNN *net, const float *grad, float lr, int batch) {
         // Flush tiny values to 0. Without this, a parameter whose gradient
         // stays 0 has m shrink into the "denormal" range, where 0.9 * m rounds
         // back to m and never reaches 0, and denormal arithmetic is many times
-        // slower. See section 8 of CNN_TUTORIAL.md.
+        // slower. See section 8 of docs/CNN_TUTORIAL.md.
         net->m[i] = fabsf(m) < ADAM_TINY ? 0.0f : m;
         net->v[i] = v < ADAM_TINY ? 0.0f : v;
         net->p[i] -= lr * (net->m[i] / c1) / (sqrtf(net->v[i] / c2) + ADAM_EPS);

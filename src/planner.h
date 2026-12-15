@@ -7,7 +7,7 @@
 
 /*
  * A planner: Monte Carlo Tree Search (MCTS) guided by a trained DQN.
- * This is the search half of AlphaZero; see PLANNER.md for a walk-through.
+ * This is the search half of AlphaZero; see docs/PLANNER.md for a walk-through.
  *
  * Before each move it runs `sims` simulations. Each one walks down a tree of
  * future positions, picks moves by "looks good so far + not tried much",

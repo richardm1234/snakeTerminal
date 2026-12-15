@@ -14,7 +14,7 @@
 
 // What the network sees. The numbers are stored in model files, so they never
 // change. 2 and 3 were "tail" and "hunger", removed because they did not help
-// (the code is at the git tag dqn-starve, see DQN_UPGRADES.md).
+// (the code is at the git tag dqn-starve, see docs/DQN_UPGRADES.md).
 typedef enum {
     FEAT_SMALL = 0, // the same 14 bits as the Q-table (ql_state), as 0/1 floats
     FEAT_VIEW = 1,  // a window around the head, rotated so "up" is the heading

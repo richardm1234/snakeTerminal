@@ -21,7 +21,7 @@ make            # builds snake, train, train_dqn, train_cnn and test
 ./snake         # pick "Watch AI(5)" in the menu
 ```
 
-New to reinforcement learning? Read [RL_TUTORIAL.md](RL_TUTORIAL.md), which explains
+New to reinforcement learning? Read [RL_TUTORIAL.md](docs/RL_TUTORIAL.md), which explains
 everything step by step using this code.
 
 # AI player (Deep Q-Network)
@@ -35,9 +35,9 @@ A second agent replaces the Q-table with a small neural network, written from sc
 ```
 
 `--features small` gives the network the same 14 inputs as the Q-table; `--features view`
-gives it a 9×9 window around the head. [DQN_TUTORIAL.md](DQN_TUTORIAL.md) explains how it
+gives it a 9×9 window around the head. [DQN_TUTORIAL.md](docs/DQN_TUTORIAL.md) explains how it
 works and compares the two. `--features space` and `--features reach` add a few inputs
-about the room each move leaves ([DQN_UPGRADES.md](DQN_UPGRADES.md)).
+about the room each move leaves ([DQN_UPGRADES.md](docs/DQN_UPGRADES.md)).
 
 # AI player (convolutional network)
 
@@ -51,7 +51,7 @@ everywhere, it can look at a much bigger window around the head.
 ./snake                   # pick "Watch CNN(7)" in the menu
 ```
 
-[CNN_TUTORIAL.md](CNN_TUTORIAL.md) explains convolutions, their backprop, and compares the
+[CNN_TUTORIAL.md](docs/CNN_TUTORIAL.md) explains convolutions, their backprop, and compares the
 results with the DQN.
 
 # AI player (planner: tree search + DQN)
@@ -67,6 +67,16 @@ possible futures, using a trained DQN to judge positions. No extra training.
 
 This is the best setup so far: about 194 on average.
 
-[PLANNER.md](PLANNER.md) explains how it works, step by step, and how much it helps. Its
+[PLANNER.md](docs/PLANNER.md) explains how it works, step by step, and how much it helps. Its
 last section tries AlphaZero's other half, training the network on the planner's games
 (`./alphazero`, kept at the git tag `alphazero`), and why that did not pay off here.
+
+## Layout
+
+```
+src/     all C sources and headers (game, Q-learning, DQN, CNN, look-ahead, planner, tools)
+docs/    tutorials and write-ups (RL, DQN, DQN upgrades, CNN, planner)
+Makefile builds the programs (snake, train, train_dqn, train_cnn, test, deaths) into the repo root
+```
+
+Models (`*.bin`) and the leaderboard are created in the folder you run from, so every command above works unchanged.

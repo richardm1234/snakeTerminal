@@ -176,7 +176,7 @@ static void adam(float *p, const float *g, float *m, float *v, int n,
         float mi = ADAM_B1 * m[i] + (1.0f - ADAM_B1) * gi;
         float vi = ADAM_B2 * v[i] + (1.0f - ADAM_B2) * gi * gi;
         // Flush tiny values to 0: otherwise m gets stuck in the slow
-        // "denormal" float range when a gradient stays 0 (see CNN_TUTORIAL.md).
+        // "denormal" float range when a gradient stays 0 (see docs/CNN_TUTORIAL.md).
         m[i] = fabsf(mi) < ADAM_TINY ? 0.0f : mi;
         v[i] = vi < ADAM_TINY ? 0.0f : vi;
         float mhat = m[i] / c1; // bias correction: m and v start at 0

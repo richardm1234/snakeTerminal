@@ -30,7 +30,7 @@
  * The death analysis is different: it runs after the game, so it may use the
  * real future food spots ("was this state really lost?").
  *
- * --plan N plays with the tree search planner instead (planner.h, PLANNER.md):
+ * --plan N plays with the tree search planner instead (planner.h, docs/PLANNER.md):
  * N simulations per move, exploration --c, --outcomes food guesses per meal,
  * and the look-ahead veto at --depth/--budget unless --no-veto. --no-memory
  * lets it walk back into positions seen since the last meal (planner.h).
