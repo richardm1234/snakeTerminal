@@ -118,3 +118,5 @@ Event game_step(Game *g, Dir dir) {
 Event game_step_rel(Game *g, Action a) {
     return game_step(g, game_turn(g->dir, a));
 }
+
+// throwaway test of code-owner review
