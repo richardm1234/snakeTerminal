@@ -67,3 +67,4 @@ test
 # built at the git tag alphazero (git checkout alphazero)
 alphazero
 *.dat
+test_san

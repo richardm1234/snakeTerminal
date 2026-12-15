@@ -5,6 +5,8 @@ SRC = src
 CORE = $(addprefix $(SRC)/,game.c qlearn.c nn.c dqn.c cnn.c lookahead.c planner.c)
 HEADERS = $(wildcard $(SRC)/*.h)
 
+TESTS = $(wildcard tests/*.c)
+
 all: snake train train_dqn train_cnn test deaths
 
 snake: $(SRC)/snake.c $(CORE) $(HEADERS)
@@ -22,13 +24,24 @@ train_cnn: $(SRC)/train_cnn.c $(CORE) $(HEADERS)
 deaths: $(SRC)/deaths.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) $(SRC)/deaths.c $(CORE) -o deaths $(LDLIBS)
 
-test: $(SRC)/test.c $(CORE) $(HEADERS)
-	$(CC) $(CFLAGS) $(SRC)/test.c $(CORE) -o test $(LDLIBS)
+test: $(TESTS) tests/check.h $(CORE) $(HEADERS)
+	$(CC) $(CFLAGS) -I$(SRC) -Itests $(TESTS) $(CORE) -o test $(LDLIBS)
 
 check: test
 	./test
 
-clean:
-	rm -f snake train train_dqn train_cnn test deaths
+# Same tests under AddressSanitizer + UndefinedBehaviorSanitizer (any finding aborts).
+sanitize: $(TESTS) tests/check.h $(CORE) $(HEADERS)
+	$(CC) -O1 -g -fopenmp -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+		-I$(SRC) -Itests $(TESTS) $(CORE) -o test_san $(LDLIBS)
+	./test_san
 
-.PHONY: all check clean
+# Static analysis; fails on any warning.
+lint:
+	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr \
+		--suppress=missingIncludeSystem -I$(SRC) -Itests $(SRC) tests
+
+clean:
+	rm -f snake train train_dqn train_cnn test deaths test_san
+
+.PHONY: all check sanitize lint clean

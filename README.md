@@ -76,6 +76,8 @@ last section tries AlphaZero's other half, training the network on the planner's
 ```
 src/     all C sources and headers (game, Q-learning, DQN, CNN, look-ahead, planner, tools)
 docs/    tutorials and write-ups (RL, DQN, DQN upgrades, CNN, planner)
+tests/   unit tests, one file per area, run by `make check` (`make sanitize` and `make lint` add ASan/UBSan and cppcheck)
+.github/ CI workflows, CODEOWNERS and the pull request template
 Makefile builds the programs (snake, train, train_dqn, train_cnn, test, deaths) into the repo root
 ```
 
