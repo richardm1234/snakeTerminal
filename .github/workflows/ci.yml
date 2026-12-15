@@ -63,6 +63,34 @@ jobs:
       - name: Lint the workflow files
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
 
+  # Fails on pull requests that touch an important path, which blocks auto-merge.
+  # GitHub only enforces code-owner review when approvals are required for every
+  # pull request, so this check is what really holds those PRs for a human: the
+  # code owner merges them with the ruleset bypass. Keep the paths in step with
+  # .github/CODEOWNERS.
+  review-gate:
+    name: Human review gate
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Fail if an important path changed
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          important='^(\.github/|Makefile$|tests/|src/game\.[ch]$|src/dqn\.[ch]$)'
+          hits=$(echo "$files" | grep -E "$important" || true)
+          if [ -n "$hits" ]; then
+            echo "These files need the code owner to review and merge:"
+            echo "$hits"
+            exit 1
+          fi
+          echo "No important paths changed."
+
   # The one check the ruleset requires: green only if every job above is green.
   ci-ok:
     name: CI passed
