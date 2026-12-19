@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The only gate: formatting, build, tests, sanitizers and lint.
+# Needs gcc (or CC=... with OpenMP), make, ncurses headers and cppcheck.
+# Training runs and benchmarks are not part of it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# No formatter is set up here, so formatting means: no trailing whitespace.
+if git grep -nIE '[[:space:]]+$' -- src tests scripts; then
+    echo "trailing whitespace in the lines above" >&2
+    exit 1
+fi
+
+# -B: rebuild everything, so a stale binary cannot hide a warning.
+make -B -j4 all CFLAGS="-O2 -fopenmp -Wall -Wextra -Werror"
+make check
+make sanitize
+make lint

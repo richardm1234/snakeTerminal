@@ -13,15 +13,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The same script as on a developer's machine. The jobs below stay separate:
+  # they add clang and valgrind, and they do not depend on scripts/check.
+  check:
+    name: scripts/check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libncurses-dev cppcheck
+      - run: scripts/check
+
   test:
     name: test (${{ matrix.cc }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         cc: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y libncurses-dev clang libomp-dev
       - name: Build everything (warnings are errors here)
@@ -32,14 +45,16 @@ jobs:
   sanitize:
     name: sanitizers (ASan + UBSan)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make sanitize
 
   valgrind:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install valgrind
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - run: make test
@@ -49,8 +64,9 @@ jobs:
   lint:
     name: cppcheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install cppcheck
         run: sudo apt-get update && sudo apt-get install -y cppcheck
       - run: make lint
@@ -58,8 +74,9 @@ jobs:
   workflows:
     name: actionlint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Lint the workflow files
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
 
@@ -71,6 +88,7 @@ jobs:
   review-gate:
     name: Human review gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pull-requests: read
     env:
@@ -95,8 +113,9 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [test, sanitize, valgrind, lint, workflows]
+    needs: [check, test, sanitize, valgrind, lint, workflows]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Fail unless every job succeeded
         env:

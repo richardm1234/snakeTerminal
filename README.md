@@ -2,6 +2,8 @@
 
 This is a simple snake game which is played in the terminal written in C.
 
+You need a C compiler, `make` and the ncurses headers (`libncurses-dev` on Ubuntu).
+
 To run it in your terminal:
 
 ``` Bash
@@ -71,12 +73,21 @@ This is the best setup so far: about 194 on average.
 last section tries AlphaZero's other half, training the network on the planner's games
 (`./alphazero`, kept at the git tag `alphazero`), and why that did not pay off here.
 
+## Check
+
+``` Bash
+scripts/check   # formatting, -Werror build, tests, sanitizers and cppcheck (needs cppcheck)
+```
+
+CI runs the same script, plus a clang build, valgrind and actionlint.
+
 ## Layout
 
 ```
 src/     all C sources and headers (game, Q-learning, DQN, CNN, look-ahead, planner, tools)
-docs/    tutorials and write-ups (RL, DQN, DQN upgrades, CNN, planner)
+docs/    tutorials and write-ups (RL, DQN, DQN upgrades, CNN, planner), plan, architecture, decisions, design
 tests/   unit tests, one file per area, run by `make check` (`make sanitize` and `make lint` add ASan/UBSan and cppcheck)
+scripts/ check, the gate run before every commit
 .github/ CI workflows, CODEOWNERS and the pull request template
 Makefile builds the programs (snake, train, train_dqn, train_cnn, test, deaths) into the repo root
 ```
