@@ -46,7 +46,7 @@ int leaderboard(int score, const char *path) {
         fclose(scoring);
         return EXIT_FAILURE;
     }
-    
+
     name[strcspn(name, "\n")] = '\0';
     while (name[0] == '\0') {
         printf("Enter a real name:\n");
@@ -57,7 +57,7 @@ int leaderboard(int score, const char *path) {
         }
         name[strcspn(name, "\n")] = '\0';
     }
-    
+
     snprintf(line, sizeof(line), "%s %d\n", name, score);
 
     if (fputs(line, scoring) == EOF) {
@@ -105,7 +105,7 @@ int setDifficulty(bool* funky, enum Player* player) {
                 case 2:
                     return HARD;
                 default:
-                    return MEDIUM; 
+                    return MEDIUM;
             }
         case '5':
             erase();
@@ -139,7 +139,7 @@ int setDifficulty(bool* funky, enum Player* player) {
             mvprintw(HEIGHT / 2, 0, "No selection, default: Light");
             refresh();
             usleep(1000000);
-            return LIGHT;    
+            return LIGHT;
     }
 }
 
@@ -149,18 +149,18 @@ int firstKeyPress() {
     int ch = getch();
     switch (ch) {
         case 'w':
-        case KEY_UP: 
+        case KEY_UP:
             return 'w';
         case 's':
-        case KEY_DOWN: 
+        case KEY_DOWN:
             return 's';
         case 'a':
-        case KEY_LEFT: 
+        case KEY_LEFT:
             return 'a';
-        case 'd':    
-        case KEY_RIGHT: 
+        case 'd':
+        case KEY_RIGHT:
             return 'd';
-        case 'q': 
+        case 'q':
             return 'q';
         default:
             return 'd';
@@ -216,7 +216,7 @@ void drawMenu() {
     mvprintw(16, 0, "Watch DQN(6)");
     mvprintw(17, 0, "Watch CNN(7)");
     refresh();
-        
+
 }
 
 void drawBorder(int score) {
@@ -228,7 +228,7 @@ void drawBorder(int score) {
         drawBlock(y, 0, 5);
         drawBlock(y, WIDTH-1, 5);
     }
-    
+
     mvprintw(0, 2*WIDTH + 1, "Score: %d", score);
     mvprintw(1, 2*WIDTH + 1, "WASD/ARROWS to move");
     mvprintw(2, 2*WIDTH + 1, "Press q to quit");
@@ -239,7 +239,7 @@ void drawStart(Point *snake, Point *food) {
     drawBorder(0);
     drawBlock(snake[0].y, snake[0].x, 2);
     drawBlock(food->y, food->x, 4);
-    refresh();     
+    refresh();
 }
 
 
