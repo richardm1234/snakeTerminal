@@ -4,7 +4,7 @@ Terminal Snake in C plus a reinforcement-learning ladder: Q-table, DQN, CNN, loo
 
 ## Check before every PR
 
-`make check`, `make sanitize`, `make lint`. All three must be green; CI runs the same plus valgrind and a gcc/clang `-Werror` build.
+`scripts/check`: trailing whitespace, a `-Werror` build, `make check`, `make sanitize`, `make lint`. It must be green; CI runs it plus valgrind and a gcc/clang `-Werror` build. Long training runs and benchmarks are not part of it.
 
 Add a test in `tests/test_<area>.c` for every behaviour change. A new test file needs a `run_<area>_tests` declaration in `tests/check.h` and a call in `tests/test_main.c`.
 
@@ -25,6 +25,13 @@ Add a test in `tests/test_<area>.c` for every behaviour change. A new test file 
 - Run at most 4 training jobs at once.
 
 ## Docs
+
+- `docs/PLAN.md`: goal and next steps. Read before starting a feature.
+- `docs/ARCHITECTURE.md`: parts, data flow and the rules the code relies on. Read before changing structure.
+- `docs/DECISIONS.md`: past choices and why. Read before reversing one, and add an entry when you make one.
+- `docs/DESIGN.md`: how the terminal screen looks. Read before changing what is drawn.
+
+Secrets and personal data stay out of the repo.
 
 Read `docs/PLANNER.md` before touching `planner.c` or `lookahead.c`, `docs/DQN_UPGRADES.md` before `dqn.c` or `train_dqn.c`, `docs/CNN_TUTORIAL.md` before `cnn.c`. Update the doc in the same PR.
 
