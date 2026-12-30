@@ -1,96 +1,154 @@
-# snakeTerminal
+# SnakeTerminal
 
-This is a simple snake game which is played in the terminal written in C.
+Snake in the terminal, and a series of AI players that learn to play it. The game, the neural
+networks, the training and the tree search are all written from scratch in C, without any machine
+learning libraries.
 
-You need a C compiler, `make` and the ncurses headers (`libncurses-dev` on Ubuntu).
+![The best AI player growing from an empty board to a score of 333](docs/images/planner.gif)
 
-To run it in your terminal:
+*The best player (a neural network plus tree search) scoring 333. Time-lapse: it starts move by move,
+then speeds up to fit about 19 500 moves into 20 seconds.*
 
-``` Bash
-make
-./snake (creates leaderboard.txt and appends to it)
-./snake name.txt (creates name.txt)
+You can:
+
+- **play Snake yourself**, at three speeds or in a colour-changing "funky" mode, with a leaderboard,
+- **train an AI player** on your own computer, in under a second for the simplest one,
+- **watch it play** in the terminal,
+- **learn how it works**: every player has a [tutorial or write-up](#learn-how-it-works) that explains
+  the code step by step.
+
+## Quick start
+
+You need Linux, `gcc`, `make` and the ncurses headers (`libncurses-dev` on Ubuntu).
+
+```bash
+make        # builds everything
+./train     # trains the simplest AI player, takes under a second
+./snake     # 1-4 to play yourself, 5 to watch the AI
 ```
 
-# AI player (Q-learning)
+<img src="docs/images/menu.png" alt="The start menu, with four difficulties and three AI players to watch" width="376">
 
-The game includes a reinforcement learning agent written in plain C.
+| | Keys |
+|---|---|
+| Playing | WASD or arrow keys to move, `q` to quit |
+| Watching an AI | `+` faster, `-` slower, `q` to quit |
 
-``` Bash
-make            # builds snake, train, train_dqn, train_cnn and test
-./test          # sanity tests: game rules, Q-learning, DQN and CNN
-./train         # trains in well under a second, writes snake_q.bin
-./snake         # pick "Watch AI(5)" in the menu
+Your scores go to `leaderboard.txt`; `./snake name.txt` uses another file. `./snake --seed N` puts the
+food in the same places every time. Games with a chosen seed don't count for the leaderboard.
+
+## The AI players
+
+This is **reinforcement learning**: nobody tells the snake which move is right. It plays thousands of
+games, gets a reward for eating and a penalty for dying, and works out which moves pay off. Each
+player below fixes a weakness of an earlier one. The score is the number of times the snake ate.
+
+| Player | How it decides | Average score |
+|---|---|---:|
+| Q-table | looks up the situation in a table of learned values | 40 |
+| DQN | a neural network that sees the 9×9 cells around the head | 57 |
+| CNN | a convolutional network on the same 9×9 cells | 54 |
+| DQN + free space | also knows how much room each move leaves, and trains longer | 80 |
+| ... + look-ahead | also skips moves that a search proves to be deadly | 114 |
+| **DQN + planner** | **tries hundreds of possible futures before each move** | **194** |
+
+The planner's network also knows whether each move still lets the snake reach its own tail. Its best
+game scored 636, on a board with 684 cells.
+
+These are averages over at least 100 games, and over several training runs except for the planner,
+which uses one chosen network. The test games differ between rows, so read small gaps with care: DQN and
+CNN are about equal. The write-ups have the details, including what did *not* help.
+
+### Q-table
+
+![The Q-table player scoring 37](docs/images/q-table.gif)
+
+*A typical Q-table game, every move shown: 37 points. It only sees the cells touching its head and the
+direction of the food, so it ends up trapped by its own body.*
+
+```bash
+./train --episodes 20000    # writes snake_q.bin
+./snake                     # press 5
 ```
 
-New to reinforcement learning? Read [RL_TUTORIAL.md](docs/RL_TUTORIAL.md), which explains
-everything step by step using this code.
+### DQN (Deep Q-Network)
 
-# AI player (Deep Q-Network)
+A small neural network replaces the table, so the snake can take in far more of the board.
 
-A second agent replaces the Q-table with a small neural network, written from scratch in C
-(no libraries).
-
-``` Bash
-./train_dqn --features view   # about 4 minutes on one core, writes snake_dqn.bin
-./snake                       # pick "Watch DQN(6)" in the menu
+```bash
+./train_dqn --features view    # about 4 minutes, writes snake_dqn.bin
+./snake                        # press 6
 ```
 
-`--features small` gives the network the same 14 inputs as the Q-table; `--features view`
-gives it a 9×9 window around the head. [DQN_TUTORIAL.md](docs/DQN_TUTORIAL.md) explains how it
-works and compares the two. `--features space` and `--features reach` add a few inputs
-about the room each move leaves ([DQN_UPGRADES.md](docs/DQN_UPGRADES.md)).
+`--features` chooses what the network sees. Each option from `view` on adds to the one before:
 
-# AI player (convolutional network)
+| Option | Inputs |
+|---|---|
+| `small` (default) | the same as the Q-table |
+| `view` | the 9×9 cells around the head |
+| `space` | plus the free space after each move |
+| `reach` | plus whether the snake can still reach its tail after each move |
 
-A third agent swaps the DQN's fully connected network for a small convolutional one
-(also from scratch, in `cnn.c`). Because a convolution reuses the same 3×3 filters
-everywhere, it can look at a much bigger window around the head.
+Add `--lookahead` to `./snake` to skip moves that a search proves to be deadly.
 
-``` Bash
-./train_cnn               # 9x9 window, the same inputs as --features view
-./train_cnn --radius 9    # 19x19 window
-./snake                   # pick "Watch CNN(7)" in the menu
+### CNN (convolutional network)
+
+This network slides small 3×3 filters over the board, as image recognition does. That lets it handle
+a larger window.
+
+```bash
+./train_cnn               # 9×9 window, about 3 minutes on 4 cores, writes snake_cnn.bin
+./train_cnn --radius 9    # 19×19 window, about 28 minutes
+./snake                   # press 7
 ```
 
-[CNN_TUTORIAL.md](docs/CNN_TUTORIAL.md) explains convolutions, their backprop, and compares the
-results with the DQN.
+### Planner: the best player
 
-# AI player (planner: tree search + DQN)
+Before each move, a Monte Carlo Tree Search (the search used by AlphaZero) tries 300 possible futures
+and asks a trained DQN how good each one looks.
 
-The search half of AlphaZero: before each move, a Monte Carlo Tree Search tries a few hundred
-possible futures, using a trained DQN to judge positions. No extra training.
+```bash
+# train the network once, about 5 minutes
+./train_dqn --features reach --steps 1500000 --seed 4 --out reach_dqn.bin
 
-``` Bash
-./train_dqn --features reach --steps 1500000 --seed 4 --out reach_dqn.bin  # about 4 minutes
-./snake --dqn reach_dqn.bin --plan 300 --look-depth 60 --look-budget 200000
-                          # pick "Watch DQN(6)"; --seed N replays a game
+# then press 6
+./snake --dqn reach_dqn.bin --plan 300 --look-depth 60 --look-budget 200000 --delay 20
 ```
 
-This is the best setup so far: about 194 on average.
+Add `--seed 15298355970843094676` to replay the game at the top of this page. `--delay` is the time
+per move in milliseconds.
 
-[PLANNER.md](docs/PLANNER.md) explains how it works, step by step, and how much it helps. Its
-last section tries AlphaZero's other half, training the network on the planner's games
-(`./alphazero`, kept at the git tag `alphazero`), and why that did not pay off here.
+## Learn how it works
 
-## Check
+The tutorials assume no knowledge of reinforcement learning. Start with the first one.
 
-``` Bash
-scripts/check   # formatting, -Werror build, tests, sanitizers and cppcheck (needs cppcheck)
+1. [Reinforcement learning](docs/RL_TUTORIAL.md): the basics, using the Q-table
+2. [Deep Q-Networks](docs/DQN_TUTORIAL.md): neural networks and backpropagation from scratch
+3. [Convolutional networks](docs/CNN_TUTORIAL.md): convolutions, and why they didn't win here
+4. [DQN upgrades](docs/DQN_UPGRADES.md): what helped, what didn't, and the look-ahead
+5. [The planner](docs/PLANNER.md): tree search, and an attempt at AlphaZero-style training
+
+## Development
+
+```bash
+make check       # tests only
+scripts/check    # everything: strict build, tests, sanitizers and cppcheck (needs cppcheck)
 ```
 
-CI runs the same script, plus a clang build, valgrind and actionlint.
-
-## Layout
+CI runs `scripts/check` plus a clang build, valgrind and actionlint.
 
 ```
-src/     all C sources and headers (game, Q-learning, DQN, CNN, look-ahead, planner, tools)
-docs/    tutorials and write-ups (RL, DQN, DQN upgrades, CNN, planner), plan, architecture, decisions, design
-tests/   unit tests, one file per area, run by `make check` (`make sanitize` and `make lint` add ASan/UBSan and cppcheck)
-scripts/ check, the gate run before every commit
-.github/ CI workflows, CODEOWNERS and the pull request template
-Makefile builds the programs (snake, train, train_dqn, train_cnn, test, deaths) into the repo root
+src/      the game, the AI players and the training programs
+docs/     tutorials, write-ups and project notes; images/ holds the pictures above
+tests/    unit tests, one file per area
+scripts/  check, the script to run before every pull request
+.github/  CI workflows, code owners and the pull request template
 ```
 
-Models (`*.bin`) and the leaderboard are created in the folder you run from, so every command above works unchanged.
+`make` puts the programs in the main folder: `snake`, `train`, `train_dqn`, `train_cnn`, `test` and
+`deaths` (plays many games and reports how the snake died). Trained models (`*.bin`) and the
+leaderboard are written to the folder you run from and are not part of the repository, so train a
+player before you watch it.
 
+[Architecture](docs/ARCHITECTURE.md) describes how the parts fit together, and
+[Decisions](docs/DECISIONS.md) explains why.
